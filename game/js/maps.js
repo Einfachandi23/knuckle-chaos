@@ -1192,7 +1192,952 @@ const cantina = {
   },
 };
 
-export const MAPS = [hafen, arcade, festzelt, orbit, bucht, cantina];
+
+// =====================================================================================
+// shared helpers for the dynamic locations
+const person = (o = {}) => ({ skin: pick(SKINS), hair: pick(HAIRS), hairStyle: pick(['short', 'long', 'spiky', 'ponytail', 'bald', 'afro', 'mohawk']), shirt: pick(['#c0392b', '#2a7fd4', '#2f9a4a', '#f1f1f1', '#222', '#ffd23b', '#8e44ad', '#ff7a3b']), pants: pick(['#2b2b33', '#3b5a8a', '#5a3a1a', '#1a1a1a']), beard: pick(['none', 'none', 'mustache', 'goatee', 'full']), ...o });
+function lightsOf(g) {
+  // remember the original brightness once, so events can dim and restore
+  const C = g.world.custom || (g.world.custom = {});
+  if (!C.lights) {
+    C.lights = [];
+    g.scene.traverse((o) => {
+      if (o.isLight && !o.isDirectionalLight) {
+        o.userData.baseI = o.intensity;
+        C.lights.push(o);
+      }
+    });
+  }
+  return C.lights;
+}
+function anim(ctx, fn) {
+  ctx.world.animated.push(fn);
+}
+function neonSign(ctx, text, x, y, z, w, color, rotY = 0) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#05020a';
+  g.fillRect(0, 0, 512, 128);
+  g.font = '900 72px Impact, sans-serif';
+  g.textAlign = 'center';
+  g.shadowColor = color;
+  g.shadowBlur = 22;
+  g.fillStyle = color;
+  g.fillText(text, 256, 92);
+  g.fillText(text, 256, 92);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({ map: t }));
+  m.position.set(x, y, z);
+  m.rotation.y = rotY;
+  ctx.world.addMesh(m);
+  return m;
+}
+
+// ============== MAP 7: Nachtclub Neon Panic ==============
+const neonclub = {
+  id: 'neonclub',
+  tint: [1.0, 0.9, 1.12],
+  sat: 1.3,
+  dust: 0xff8aff,
+  name: 'Neon Panic',
+  sub: 'Nachtclub · Tanzfläche · DJ-Pult · VIP',
+  desc: 'Bass, Nebel, Laser. Beim Bass-Drop bebt die Tanzfläche, und wenn die Party eskaliert, fliegt die Sicherung raus: Prügelei im Stroboskop.',
+  color: '#c23bff',
+  music: 'synth',
+  musicFile: 'audio/disco.mp3',
+  fog: [0x0a0414, 14, 40],
+  hemi: [0xa88aff, 0x1a0a2a, 0.6],
+  sun: [0xc0a0ff, 0.25],
+  envI: 0.25,
+  gravity: 16,
+  player: [0, 9.5, 0],
+  build(ctx) {
+    const W = ctx.world;
+    const floor = mat('#ffffff', { map: Tex.checker('#16121e', '#221a2e', 4, 'clubfloor') });
+    const wall = mat('#ffffff', { map: Tex.panel('#1c1428') });
+    const wallLow = mat('#ffffff', { map: Tex.panel('#120c1c') });
+    room(ctx, 30, 24, 5, { floor, wallLow, wallHigh: wall, ceil: wallLow, lowH: 1.2, floorUV: 0.6, wallUV: 0.6 });
+    // neon strips along the walls
+    const neonCols = ['#ff2bd6', '#2bf3ff', '#ffe14a'];
+    neonCols.forEach((c, i) => {
+      for (const z of [-11.85, 11.85]) W.addBox(0, 1.6 + i * 0.9, z, 29, 0.05, 0.04, c, { collide: false, emissive: c, ei: 2, cast: false });
+      for (const x of [-14.85, 14.85]) W.addBox(x, 1.6 + i * 0.9, 0, 0.04, 0.05, 23, c, { collide: false, emissive: c, ei: 2, cast: false });
+    });
+    neonSign(ctx, 'NEON PANIC', 0, 3.9, -11.9, 7, '#ff2bd6');
+    // DJ stage
+    W.addBox(0, 0, -10.4, 8, 0.45, 3, mat('#ffffff', { map: Tex.panel('#2a2038') }), { uv: 0.5 });
+    W.addBox(0, 0.45, -9.6, 3.2, 0.95, 0.9, '#111');
+    W.addBox(0, 1.4, -9.6, 3.2, 0.05, 0.9, '#2bf3ff', { collide: false, emissive: '#2bf3ff', ei: 1.2 });
+    for (const x of [-1, 1]) W.addBox(x, 1.42, -9.6, 0.6, 0.05, 0.6, '#333', { collide: false });
+    for (const x of [-3.4, 3.4]) {
+      W.addBox(x, 0.45, -10.6, 1.2, 2.6, 1.0, '#141018');
+      for (let i = 0; i < 3; i++) W.addBox(x, 0.9 + i * 0.8, -10.08, 0.7, 0.7, 0.04, '#333', { collide: false });
+    }
+    // LED wall behind the DJ
+    const led = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 2.4), new THREE.MeshBasicMaterial({ color: 0xff2bd6 }));
+    led.position.set(0, 2.6, -11.88);
+    W.addMesh(led);
+    // dance floor
+    const tiles = [];
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 6; j++) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.02, 0.96), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        m.position.set(-3.5 + i, 0.01, -5 + j);
+        W.addMesh(m);
+        tiles.push({ m, i, j });
+      }
+    const tileCols = [0xff2bd6, 0x2bf3ff, 0xffe14a, 0x7b2bff, 0x2bff8a];
+    anim(ctx, (t) => {
+      const beat = Math.floor(t * 2.3);
+      for (const tl of tiles) tl.m.material.color.setHex(tileCols[(tl.i * 3 + tl.j * 5 + beat) % 5]).multiplyScalar(0.5 + 0.5 * ((beat + tl.i + tl.j) % 2));
+      led.material.color.setHSL((t * 0.15) % 1, 1, 0.5);
+    });
+    // bar on the right
+    W.addBox(12.6, 0, 0, 0.9, 1.05, 12, '#1a1424');
+    W.addBox(12.6, 1.05, 0, 1.1, 0.06, 12.2, '#2bf3ff', { collide: false, emissive: '#2bf3ff', ei: 0.8 });
+    W.addBox(14.6, 0, 0, 0.5, 2.6, 11, '#120c1c');
+    for (const y of [1.2, 1.9]) for (let i = 0; i < 9; i++) ctx.items.spawn(pick(['flasche', 'sektglas', 'flasche']), 14.6, y, -4.5 + i * 1.1, { upright: true });
+    for (let z = -5; z <= 5; z += 1.6) ctx.items.spawn('hocker', 11.6, 0, z, { upright: true, color: '#2bf3ff' });
+    // VIP lounge on the left
+    W.addBox(-12, 0, -2, 4.5, 0.3, 8, '#2a0a2a');
+    for (const z of [-5, -2, 1]) {
+      W.addBox(-13.6, 0.3, z, 1.0, 0.5, 2.2, '#7b2bff');
+      W.addBox(-14.1, 0.8, z, 0.3, 0.6, 2.2, '#5a1ab0');
+      table(ctx, -12, z, 1.0, 1.4, 0.45, '#111', '#222');
+      ctx.items.spawn('sektglas', -12, 0.45, z, { upright: true });
+    }
+    W.addBox(-9.6, 0.3, -2, 0.08, 1.0, 8, '#ffd23b', { collide: false, emissive: '#ffb000', ei: 0.6 });
+    // fog layer that drifts over the floor
+    const fogM = new THREE.MeshBasicMaterial({ map: blotchTex(), transparent: true, depthWrite: false, opacity: 0.18, color: 0xc8a0ff, blending: THREE.AdditiveBlending });
+    const fogs = [];
+    for (let i = 0; i < 10; i++) {
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), fogM);
+      f.rotation.x = -Math.PI / 2;
+      f.position.set(rand(-9, 9), 0.25 + i * 0.03, rand(-8, 6));
+      f.layers.set(1);
+      W.addMesh(f);
+      fogs.push({ f, s: rand(0, 10) });
+    }
+    anim(ctx, (t) => {
+      for (const { f, s } of fogs) {
+        f.position.x += Math.sin(t * 0.2 + s) * 0.004;
+        f.rotation.z = t * 0.05 + s;
+      }
+    });
+    // moving coloured lights over the floor
+    const movers = [0xff2bd6, 0x2bf3ff, 0x7b2bff].map((c, i) => pointLight(ctx, i * 3 - 3, 3.6, -2, c, 9, 10, false));
+    anim(ctx, (t) => movers.forEach((l, i) => l.position.set(Math.sin(t * (0.9 + i * 0.3) + i * 2) * 4, 3.6, -2 + Math.cos(t * (0.7 + i * 0.2) + i) * 3)));
+    pointLight(ctx, 12.6, 3.4, -2, 0x2bf3ff, 6, 10);
+    pointLight(ctx, -12, 3.4, -2, 0xff2bd6, 5, 9);
+    W.custom = { tiles, led, movers, floorC: new THREE.Vector3(0, 0, -2) };
+    // ---- NPCs ----
+    const clubber = () => person({ shirt: pick(['#ff2bd6', '#2bf3ff', '#ffe14a', '#111', '#f1f1f1', '#7b2bff']), outfit: chance(0.3) ? ['neon'] : [], accent: pick(['#2bf3ff', '#ff2bd6']), glasses: pick(['none', 'sunglasses', 'none']), hat: pick(['none', 'none', 'cap', 'headband']), hatColor: pick(['#ff2bd6', '#111']) });
+    const bouncer = () => person({ shirt: '#111', pants: '#111', build: 'huge', hairStyle: 'bald', glasses: 'sunglasses', beard: pick(['none', 'goatee']) });
+    const add = (x, z, look, o) => ctx.addNPC({ x, z, look, ...o });
+    for (let i = 0; i < 9; i++) add(-3 + (i % 3) * 2.5 + rand(-0.4, 0.4), -4.5 + Math.floor(i / 3) * 2 + rand(-0.4, 0.4), clubber(), { idle: 'dance', temper: pick(['normal', 'aggro', 'coward', 'normal']), faction: 'tanz' });
+    add(12.6, 3.5, person({ shirt: '#111', outfit: ['vest'], vestColor: '#2bf3ff' }), { name: 'Barkeeperin Jojo', idle: 'bartend', spanAxis: 'z', span: 4, temper: 'neutral', weapon: 'flasche', faction: 'bar' });
+    for (const z of [-4, -0.8, 2.4]) add(10.8, z, clubber(), { idle: 'drink', yaw: -Math.PI / 2, temper: pick(['normal', 'aggro']), weapon: chance(0.5) ? 'flasche' : null, faction: 'gast' });
+    add(-12.4, -5, clubber(), { idle: 'talk', yaw: Math.PI / 2, temper: 'aggro', faction: 'vip', weapon: 'sektglas' });
+    add(-12.4, 1, clubber(), { idle: 'talk', yaw: Math.PI / 2, temper: 'normal', faction: 'vip' });
+    add(-8.5, 2.6, bouncer(), { name: 'Türsteher', idle: 'lean', yaw: -Math.PI / 2, temper: 'aggro', faction: 'security', hp: 120, dmg: 14, skill: 0.5 });
+    add(6, 10.5, bouncer(), { name: 'Türsteher', idle: 'lean', yaw: Math.PI, temper: 'aggro', faction: 'security', hp: 120, dmg: 14, skill: 0.5 });
+    add(-6, 9, clubber(), { idle: 'wander', temper: 'normal', faction: 'gast' });
+    add(6, 6, clubber(), { idle: 'talk', temper: 'coward', faction: 'gast' });
+    add(0, -9.2, person({ shirt: '#111', hat: 'cap', hatColor: '#ff2bd6', glasses: 'sunglasses', build: 'fat', outfit: ['neon'], accent: '#2bf3ff', beard: 'goatee', scale: 1.32 }), { name: 'DJ Bassbirne', boss: true, idle: 'music', y: 0.45, yaw: 0, temper: 'aggro', hp: 360, dmg: 18, speed: 3.1, skill: 0.45, weapon: 'mikrofon', voice: 0.6, faction: 'dj' });
+  },
+  onBrawl(g) {
+    g.mapFx.outT = g.time + 9;
+  },
+  update(g, dt) {
+    const F = g.mapFx;
+    if (g.brawlStarted && !F.dark) {
+      F.dropT = (F.dropT ?? 10) - dt;
+      if (F.dropT <= 0) {
+        F.dropT = 16;
+        // bass drop: the whole dance floor jumps
+        const c = g.world.custom.floorC;
+        g.particles.shockRing?.(c, 5);
+        g.particles.text(c.clone().add(new THREE.Vector3(0, 2.5, 0)), 'BASS DROP!', '#ff2bd6', 1.8);
+        Audio.play('thud', c, 2.5);
+        Audio.play('boing', c, 0.8);
+        for (const n of g.npcs) {
+          if (n.koed || n.override || n.pos.distanceTo(c) > 5) continue;
+          n.vel.y = 4.5;
+          n.onGround = false;
+          n.knockT = 0.4;
+          n.vel.addScaledVector(n.pos.clone().sub(c).setY(0).normalize(), 3);
+        }
+        for (const p of [g.player, g.remote]) if (p && p.pos.distanceTo(c) < 6) p.trauma = Math.min(1, (p.trauma || 0) + 0.4);
+      }
+    }
+    if (F.outT && !F.dark && g.time > F.outT) {
+      F.dark = 1;
+      Audio.play('thud', null, 2.2);
+      Audio.play('crack', null, 1.4);
+      g.hud.banner('STROMAUSFALL!', '#ff3b3b', 2.2);
+      g.remote?.game.hud.banner('STROMAUSFALL!', '#ff3b3b', 2.2);
+      for (const n of g.npcs) if (!n.koed && chance(0.4)) setTimeout(() => !n.koed && g.bubble(n, pick(['Wer hat das Licht aus?!', 'ICH SEH NIX!', 'Hau einfach irgendwen!', 'Wo ist die Tür?!'])), rand(200, 2500));
+    }
+  },
+  fx(g) {
+    const F = g.mapFx, C = g.world.custom;
+    if (!C?.tiles) return;
+    const lights = lightsOf(g);
+    if (!F.dark) return;
+    // darkness, broken only by the strobe and a red emergency glow
+    const on = Math.floor(g.time * 9) % 3 === 0;
+    for (const l of lights) l.intensity = 0;
+    if (C.movers[0]) {
+      C.movers[0].intensity = on ? 30 : 0;
+      C.movers[0].color.setHex(0xffffff);
+      C.movers[0].position.set(0, 4, 0);
+      C.movers[0].distance = 30;
+    }
+    if (C.movers[1]) {
+      C.movers[1].intensity = 3 + Math.sin(g.time * 3) * 2;
+      C.movers[1].color.setHex(0xff2020);
+      C.movers[1].position.set(12, 3.5, 8);
+    }
+    g.scene.traverse((o) => {
+      if (o.isHemisphereLight) o.intensity = on ? 1.6 : 0.04;
+      else if (o.isAmbientLight) o.intensity = on ? 0.3 : 0.01;
+      else if (o.isDirectionalLight) o.intensity = on ? 0.8 : 0.0;
+    });
+    for (const tl of C.tiles) tl.m.material.color.setHex(on ? 0x666666 : 0x050505);
+    C.led.material.color.setHex(on ? 0xffffff : 0x000000);
+  },
+};
+
+// ============== MAP 8: Luxushochzeit ==============
+const hochzeit = {
+  id: 'hochzeit',
+  tint: [1.05, 1.0, 0.96],
+  sat: 1.15,
+  dust: 0xfff0d0,
+  name: 'Luxushochzeit',
+  sub: 'Ballsaal · Torte · Champagnerturm · Band',
+  desc: 'Champagner, peinliche Verwandte und eine fünfstöckige Torte. Fliegt die Torte, brennt bald die Deko, und alle rennen um ihr Leben.',
+  color: '#e8a0c0',
+  music: 'polka',
+  musicFile: 'audio/festzelt.mp3',
+  fog: [0x2a1a14, 22, 52],
+  hemi: [0xfff0dc, 0x6a4a3a, 0.9],
+  sun: [0xfff0d8, 0.6],
+  envI: 0.4,
+  gravity: 16,
+  player: [0, 11, 0],
+  build(ctx) {
+    const W = ctx.world;
+    const floor = mat('#ffffff', { map: Tex.planks('#c8955a', 'parkett') });
+    const wall = mat('#ffffff', { map: Tex.panel('#f1e6d0') });
+    const wallLow = mat('#ffffff', { map: Tex.panel('#c8a87a') });
+    room(ctx, 34, 26, 6, { floor, wallLow, wallHigh: wall, ceil: wall, lowH: 1.3, floorUV: 0.5, wallUV: 0.5 });
+    for (const x of [-14, -7, 0, 7, 14]) for (const z of [-12.7, 12.7]) W.addBox(x, 0, z, 0.6, 6, 0.4, '#f8f2e6'); // columns
+    // head table
+    const hh = table(ctx, 0, -10.5, 9, 1.2, 0.78, '#f8f6f0', '#d4a017');
+    scatterOnTable(ctx, 0, -10.5, 9, 1.2, hh, ['sektglas', 'sektglas', 'torte'], 6);
+    // the cake
+    const cake = new THREE.Group();
+    cake.position.set(0, 0, -7.6);
+    const tiersC = [['#fff8f2', 1.3, 0.45], ['#ffd8e8', 1.0, 0.4], ['#fff8f2', 0.75, 0.38], ['#ffd8e8', 0.5, 0.34], ['#fff8f2', 0.32, 0.3]];
+    let y = 0.8;
+    cake.add(box(1.6, 0.8, 1.6, '#d4a017').translateY(0.4));
+    for (const [c, w, h] of tiersC) {
+      cake.add(box(w, h, w, c).translateY(y + h / 2));
+      cake.add(box(w + 0.04, 0.05, w + 0.04, '#ff9ac0').translateY(y + h - 0.02));
+      y += h;
+    }
+    cake.add(box(0.1, 0.2, 0.06, '#222').translateY(y + 0.1).translateX(-0.06));
+    cake.add(box(0.1, 0.2, 0.06, '#ffffff').translateY(y + 0.1).translateX(0.06));
+    W.addMesh(cake);
+    W.addCollider(-0.8, 0, -8.4, 0.8, 1.4, -6.8);
+    // champagne tower
+    const ct = table(ctx, 5, -7.6, 1.6, 1.6, 0.8, '#f8f6f0', '#d4a017');
+    for (let lvl = 0; lvl < 4; lvl++) {
+      const n = 4 - lvl;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) ctx.items.spawn('sektglas', 5 - (n - 1) * 0.11 + i * 0.22, ct + lvl * 0.2, -7.6 - (n - 1) * 0.11 + j * 0.22, { upright: true });
+    }
+    // guest tables
+    const tbls = [[-11, -3], [-5, -4], [5, -4], [11, -3], [-11, 4], [-5, 5], [5, 5], [11, 4]];
+    for (const [x, z] of tbls) {
+      const h = table(ctx, x, z, 1.8, 1.8, 0.78, '#f8f6f0', '#d4a017');
+      scatterOnTable(ctx, x, z, 1.8, 1.8, h, ['sektglas', 'torte', 'sektglas', 'flasche'], 4);
+      W.addBox(x, h, z, 0.2, 0.4, 0.2, '#ff9ac0', { collide: false });
+      for (const [dx, dz, ry] of [[-1.3, 0, Math.PI / 2], [1.3, 0, -Math.PI / 2], [0, 1.3, Math.PI], [0, -1.3, 0]]) ctx.items.spawn('stuhl', x + dx, 0, z + dz, { upright: true, rotY: ry, color: '#f8f2e6' });
+    }
+    // dance floor and band
+    W.addBox(0, 0, 1, 7, 0.02, 5, mat('#ffffff', { map: Tex.checker('#f4f4f4', '#202020', 6, 'wedfloor') }), { collide: false, uv: 0.5 });
+    W.addBox(-15, 0, 1, 3.5, 0.45, 7, mat('#ffffff', { map: Tex.planks('#7a4b2a', 'wedstage') }), { uv: 0.5 });
+    // flower arches (these catch fire later)
+    const fireSpots = [];
+    const arch = (x, z, ry) => {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = ry;
+      const fl = ['#ff9ac0', '#ffffff', '#ff5a8a', '#f8f2e6'];
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 8) * Math.PI;
+        g.add(box(0.35, 0.35, 0.35, fl[i % 4]).translateX(Math.cos(a) * 1.5).translateY(Math.sin(a) * 2.2 + 0.2));
+        g.add(box(0.2, 0.2, 0.2, '#3a8a3a').translateX(Math.cos(a) * 1.5 + 0.1).translateY(Math.sin(a) * 2.2 + 0.05));
+      }
+      W.addMesh(g);
+      fireSpots.push(new THREE.Vector3(x, 0, z));
+    };
+    arch(0, 11.8, 0);
+    arch(-15, -4, Math.PI / 2);
+    arch(0, -12.4, 0);
+    for (const [x, z] of tbls) fireSpots.push(new THREE.Vector3(x, 0, z));
+    pointLight(ctx, -8, 5, 0, 0xffe0b0, 7, 16);
+    pointLight(ctx, 8, 5, 0, 0xffe0b0, 7, 16);
+    pointLight(ctx, 0, 5, -9, 0xfff0d0, 6, 12);
+    W.custom = { cake, cakeAlive: true, fireSpots, flames: [] };
+    // ---- NPCs ----
+    const guest = (o = {}) => person({ shirt: pick(['#f1f1f1', '#222', '#1a2a5a', '#5a1a2a']), outfit: chance(0.6) ? ['jacket', 'tie'] : ['skirt'], jacketColor: pick(['#141414', '#2a2a3a', '#4a2a4a']), accent: pick(['#d62828', '#d4a017', '#2a7fd4']), pants: pick(['#141414', '#2a2a3a']), ...o });
+    const add = (x, z, look, o) => ctx.addNPC({ x, z, look, ...o });
+    add(-1.2, -11.2, guest({ shirt: '#f1f1f1', outfit: ['jacket', 'tie'], jacketColor: '#111', hairStyle: 'short' }), { name: 'Bräutigam Kevin', idle: 'talk', yaw: 0, temper: 'normal', faction: 'paar', hp: 70 });
+    add(1.2, -11.2, guest({ shirt: '#ffffff', outfit: ['dirndl'], pants: '#ffffff', apronColor: '#ffe8f0', hairStyle: 'long', hair: '#e8c66a', beard: 'none' }), { name: 'Braut Chantal', idle: 'talk', yaw: 0, temper: 'normal', faction: 'paar', hp: 70 });
+    tbls.forEach(([x, z], i) => {
+      add(x - 1.3, z, guest(), { idle: pick(['drink', 'talk']), yaw: Math.PI / 2, temper: pick(['normal', 'coward', 'aggro', 'normal']), weapon: chance(0.4) ? 'sektglas' : null, faction: i < 4 ? 'braut' : 'braeutigam' });
+      if (i % 2 === 0) add(x + 1.3, z, guest(), { idle: 'talk', yaw: -Math.PI / 2, temper: pick(['normal', 'aggro']), faction: i < 4 ? 'braut' : 'braeutigam' });
+    });
+    for (let i = 0; i < 4; i++) add(-2 + i * 1.3, 1 + (i % 2), guest(), { idle: 'dance', temper: pick(['normal', 'coward']), faction: 'tanz' });
+    add(-15.5, -1, guest({ outfit: ['vest'], vestColor: '#d4a017' }), { name: 'Bandleader', idle: 'music', y: 0.45, yaw: Math.PI / 2, temper: 'neutral', weapon: 'gitarre', faction: 'band' });
+    add(-15.5, 1, guest({ outfit: ['vest'], vestColor: '#d4a017' }), { name: 'Trompeter', idle: 'music', y: 0.45, yaw: Math.PI / 2, temper: 'neutral', weapon: 'trompete', faction: 'band' });
+    add(-15.5, 3, guest({ outfit: ['vest'], vestColor: '#d4a017', build: 'fat' }), { name: 'Tubist', idle: 'music', y: 0.45, yaw: Math.PI / 2, temper: 'normal', weapon: 'tuba', faction: 'band' });
+    add(8, 9, guest({ hairStyle: 'bald', beard: 'full', build: 'fat' }), { name: 'Onkel Horst', idle: 'drink', temper: 'aggro', weapon: 'flasche', faction: 'braut', hp: 90 });
+    add(-8, 9, person({ shirt: '#f1f1f1', outfit: ['vest', 'tie'], vestColor: '#111', accent: '#111' }), { name: 'Kellner', idle: 'wander', temper: 'coward', faction: 'personal', weapon: 'tablett' });
+    add(3, -12, guest({ skin: '#f1c9a5', hair: '#d8d8d8', hairStyle: 'long', shirt: '#8e44ad', outfit: ['dirndl'], pants: '#8e44ad', apronColor: '#d4a0ff', hat: 'feather', hatColor: '#8e44ad', glasses: 'glasses', beard: 'none', build: 'fat', scale: 1.3 }), { name: 'Brautmutter Gertrud', boss: true, idle: 'talk', yaw: 0, temper: 'aggro', hp: 380, dmg: 18, speed: 3.0, skill: 0.5, weapon: 'tablett', voice: 1.25, faction: 'braut' });
+  },
+  update(g, dt) {
+    const C = g.world.custom, F = g.mapFx;
+    if (!C?.cake) return;
+    // the cake goes when anything flies into it (or eventually someone stumbles in)
+    if (C.cakeAlive) {
+      const cp = C.cake.position;
+      let hit = null;
+      for (const it of g.items.list) if (it.flying && Math.hypot(it.pos.x - cp.x, it.pos.z - cp.z) < 0.95 && it.pos.y < 2.6) hit = it.thrownBy;
+      for (const n of g.npcs) if (!hit && Math.hypot(n.vel.x, n.vel.z) > 4 && Math.hypot(n.pos.x - cp.x, n.pos.z - cp.z) < 1.1) hit = n.lastHitBy || n;
+      if (!hit && g.brawlStarted && (F.cakeT ??= g.time + 30) < g.time) hit = g.npcs.find((n) => !n.koed) || null;
+      if (hit) destroyCake(g, C, F, hit);
+    }
+    if (F.fireAt && g.time > F.fireAt && !F.burning) {
+      F.burning = 1;
+      F.fires = [0];
+      g.hud.banner('FEUER! DIE DEKO BRENNT!', '#ff7a1f', 2.2);
+      g.remote?.game.hud.banner('FEUER! DIE DEKO BRENNT!', '#ff7a1f', 2.2);
+      Audio.play('roar', null, 0.7);
+      for (const n of g.npcs) {
+        if (n.koed || n.boss) continue;
+        n.temper = 'coward';
+        n.setState?.('flee');
+        n.fleeFrom = g.player;
+        if (chance(0.35)) setTimeout(() => !n.koed && g.bubble(n, pick(['FEUER!!', 'RETTE SICH, WER KANN!', 'MEIN KLEID!', 'Die Versicherung zahlt das nicht!', 'Ich wusste, dass das passiert!'])), rand(100, 2000));
+      }
+    }
+    if (F.burning) {
+      // fire spreads from decoration to decoration
+      F.spreadT = (F.spreadT ?? 4) - dt;
+      if (F.spreadT <= 0 && F.fires.length < C.fireSpots.length) {
+        F.spreadT = 3.5;
+        F.fires = [...F.fires, F.fires.length];
+        Audio.play('roar', C.fireSpots[F.fires.length - 1], 0.5);
+      }
+      for (const i of F.fires) {
+        const s = C.fireSpots[i];
+        if (Math.random() < dt * 6) g.particles.spawn(s.clone().add(new THREE.Vector3(rand(-0.6, 0.6), 1.2, rand(-0.6, 0.6))), { count: 2, colors: [0x444444, 0x222222, 0x666666], speed: 0.6, up: 1.5, size: 0.25, life: 2, gravity: -1 });
+        for (const n of g.npcs) {
+          if (n.koed || n.pos.distanceTo(s) > 1.2) continue;
+          n.hp -= 14 * dt;
+          if (!n.burnMsgT || g.time - n.burnMsgT > 2) {
+            n.burnMsgT = g.time;
+            g.particles.text(n.headPos.add(new THREE.Vector3(0, 0.5, 0)), pick(['HEISS!', 'AUA FEUER!', 'MEIN HINTERN BRENNT!']), '#ff7a1f', 1);
+          }
+          if (n.hp <= 0) n.knockOut({ dir: new THREE.Vector3(0, 0, 1), knock: 0.5, attacker: g.player });
+        }
+      }
+    }
+  },
+  fx(g) {
+    const C = g.world.custom, F = g.mapFx;
+    if (!C?.cake) return;
+    C.cake.visible = !F.cakeGone;
+    // flames grow on every lit decoration
+    for (const i of F.fires || []) {
+      if (C.flames[i]) continue;
+      const s = C.fireSpots[i], grp = new THREE.Group();
+      grp.position.copy(s);
+      for (let k = 0; k < 10; k++) {
+        const f = box(0.22, 0.5, 0.22, k % 2 ? '#ff9a1f' : '#ffd23b', { emissive: k % 2 ? '#ff6a00' : '#ffb000', ei: 2.5, cast: false });
+        f.position.set(rand(-0.8, 0.8), 0.6 + rand(0, 1.4), rand(-0.8, 0.8));
+        f.userData.s = rand(0, 10);
+        grp.add(f);
+      }
+      g.world.addMesh(grp);
+      C.flames[i] = grp;
+    }
+    for (const grp of C.flames) {
+      if (!grp) continue;
+      for (const f of grp.children) {
+        const k = 0.6 + Math.abs(Math.sin(g.time * 9 + f.userData.s)) * 0.8;
+        f.scale.set(1, k, 1);
+      }
+    }
+    if (F.burning) g.scene.traverse((o) => o.isHemisphereLight && o.color.setHex(Math.random() < 0.5 ? 0xffc890 : 0xffb070));
+  },
+};
+function destroyCake(g, C, F, by) {
+  C.cakeAlive = false;
+  F.cakeGone = 1;
+  F.fireAt = g.time + 4;
+  const p = C.cake.position.clone().add(new THREE.Vector3(0, 1.4, 0));
+  g.particles.spawn(p, { count: 120, colors: [0xfff4f0, 0xffd8e8, 0xff9ac0, 0xf2c14e], speed: 7, up: 4, size: 0.08, sizeVar: 0.7, life: 2.5, bounce: 0.2 });
+  for (let i = 0; i < 6; i++) g.particles.decal(p.x + rand(-2, 2), p.z + rand(-2, 2), rand(0.5, 1.1), 0xfff0f4);
+  for (let i = 0; i < 6; i++) {
+    const it = g.items.spawn('torte', p.x, p.y, p.z);
+    if (!it) continue;
+    it.asleep = false;
+    it.onGround = false;
+    it.vel.set(rand(-5, 5), rand(3, 6), rand(-5, 5));
+  }
+  Audio.play('slap', p, 2.2);
+  Audio.play('goo', p, 1.5);
+  g.particles.text(p.clone().add(new THREE.Vector3(0, 1, 0)), 'DIE TORTE!!!', '#ff9ac0', 1.9);
+  g.hud.banner('DIE TORTE IST HIN!', '#ff9ac0', 2);
+  g.remote?.game.hud.banner('DIE TORTE IST HIN!', '#ff9ac0', 2);
+  const bride = g.npcs.find((n) => n.name === 'Braut Chantal');
+  if (bride && !bride.koed) g.bubble(bride, 'MEINE TORTE!!! DAS WAR DER SCHÖNSTE TAG MEINES LEBENS!');
+  if (by?.isPlayer) {
+    g.comedy?.bonus('TORTENSCHLACHT', 200, 20);
+    g.ach?.unlock('torte');
+  }
+}
+
+// ============== MAP 9: Supermarkt nach Ladenschluss ==============
+const supermarkt = {
+  id: 'supermarkt',
+  tint: [0.98, 1.02, 1.04],
+  sat: 1.1,
+  dust: 0xf0f8ff,
+  name: 'SuperSpar nach Ladenschluss',
+  sub: 'Regalgänge · Kühlregal · Kasse · Lager',
+  desc: 'Einkaufswagen-Rammen, Konservenlawinen und ein Filialleiter, der das alles vom Lohn abzieht.',
+  color: '#2a9fd4',
+  music: 'synth',
+  musicFile: 'audio/orbit.mp3',
+  fog: [0x1a2024, 24, 54],
+  hemi: [0xf0f8ff, 0x50586a, 0.95],
+  sun: [0xf0f8ff, 0.55],
+  envI: 0.4,
+  gravity: 16,
+  player: [0, 11, 0],
+  build(ctx) {
+    const W = ctx.world;
+    const floor = mat('#ffffff', { map: Tex.checker('#e8e8e8', '#cfd4d8', 4, 'shopfloor') });
+    const wall = mat('#ffffff', { map: Tex.panel('#e8eef2') });
+    const wallLow = mat('#ffffff', { map: Tex.panel('#2a7fd4') });
+    room(ctx, 36, 26, 5, { floor, wallLow, wallHigh: wall, ceil: wall, lowH: 1.0, floorUV: 0.8, wallUV: 0.5 });
+    // fluorescent tubes
+    for (let x = -14; x <= 14; x += 4) for (let z = -10; z <= 10; z += 5) W.addBox(x, 4.85, z, 0.25, 0.08, 2.2, '#ffffff', { collide: false, emissive: '#e8f4ff', ei: 1.6, cast: false });
+    // shelf aisles packed with colourful products
+    const prodCols = ['#c0392b', '#2a7fd4', '#2f9a4a', '#ffd23b', '#ff7a3b', '#8e44ad', '#f1f1f1', '#d4a017'];
+    const shelves = [];
+    for (const x of [-12, -7, -2, 3, 8]) {
+      W.addBox(x, 0, -1, 1.0, 2.1, 12, '#c8ccd0', { metal: 0.3 });
+      for (const y of [0.55, 1.15, 1.75]) {
+        W.addBox(x, y, -1, 1.25, 0.05, 12.1, '#9aa3ad', { collide: false });
+        for (let z = -6.8; z < 4.8; z += 0.42) {
+          const c = pick(prodCols), h = rand(0.22, 0.42);
+          for (const side of [-1, 1]) W.addBox(x + side * 0.5, y + 0.05, z + rand(-0.04, 0.04), 0.22, h, 0.34, c, { collide: false, cast: false });
+        }
+      }
+      W.addBox(x, 2.25, -1, 1.1, 0.4, 0.06, prodCols[Math.abs(x) % 8], { collide: false, emissive: prodCols[Math.abs(x) % 8], ei: 0.4 });
+      shelves.push({ x, z0: -7, z1: 5, cd: 0 });
+    }
+    // freezer wall
+    for (let x = -15; x <= 15; x += 2.5) {
+      W.addBox(x, 0, -12.3, 2.3, 2.0, 0.9, '#e8eef2');
+      W.addBox(x, 0.25, -11.84, 2.1, 1.55, 0.03, '#a8e0ff', { collide: false, transparent: true, opacity: 0.55, emissive: '#3a7aaa', ei: 0.5 });
+    }
+    pointLight(ctx, -6, 3, -10.5, 0x9fd8ff, 6, 10, false);
+    pointLight(ctx, 6, 3, -10.5, 0x9fd8ff, 6, 10, false);
+    // checkouts
+    for (const x of [-8, -2, 4]) {
+      W.addBox(x, 0, 8.5, 3.2, 0.9, 0.9, '#3a4048');
+      W.addBox(x, 0.9, 8.5, 2.4, 0.03, 0.6, '#111', { collide: false });
+      W.addBox(x + 1.2, 0.9, 8.5, 0.5, 0.4, 0.5, '#2a2a2a', { collide: false });
+      W.addBox(x + 1.2, 1.3, 8.6, 0.4, 0.25, 0.03, '#7dff6a', { collide: false, emissive: '#3a9a2a', ei: 1 });
+      ctx.items.spawn('dose', x - 0.8, 0.93, 8.5, { upright: true });
+    }
+    // entrance with sliding doors
+    const doorM = mat('#cfe9f5', { transparent: true, opacity: 0.45 });
+    const dl = W.addBox(10.6, 0, 12.85, 1.6, 2.6, 0.08, doorM, { collide: false, dynamic: true });
+    const dr = W.addBox(12.4, 0, 12.85, 1.6, 2.6, 0.08, doorM, { collide: false, dynamic: true });
+    W.addBox(11.5, 2.6, 12.85, 3.6, 0.4, 0.2, '#2a7fd4', { collide: false });
+    // stock room corner with pallets
+    for (const [x, z] of [[14, 4], [14, 1.5], [12.5, 4]]) {
+      W.addBox(x, 0, z, 1.2, 0.15, 1.2, '#a87a48');
+      W.addBox(x, 0.15, z, 1.1, rand(0.6, 1.4), 1.1, mat('#ffffff', { map: Tex.planks('#c8a070', 'karton') }), { uv: 0.6 });
+    }
+    for (let i = 0; i < 6; i++) ctx.items.spawn('wagen', 9 + (i % 3) * 0.8, 0, 10.5 + Math.floor(i / 3) * 1.2, { upright: true, rotY: 0 });
+    for (let i = 0; i < 14; i++) ctx.items.spawn('dose', rand(-14, 12), 0, rand(-7, 6), { upright: true });
+    for (let i = 0; i < 3; i++) ctx.items.spawn('banane', rand(-12, 8), 0, rand(-6, 5));
+    ctx.items.spawn('besen', 13, 0, -6);
+    ctx.items.spawn('loescher', -15, 0, 6, { upright: true });
+    pointLight(ctx, -8, 4.4, -2, 0xf0f8ff, 7, 18, false);
+    pointLight(ctx, 6, 4.4, -2, 0xf0f8ff, 7, 18, false);
+    pointLight(ctx, 0, 4.4, 8, 0xf0f8ff, 6, 14, false);
+    W.custom = { shelves, doors: [dl, dr] };
+    // ---- NPCs ----
+    const staff = () => person({ shirt: '#f1f1f1', outfit: ['vest'], vestColor: '#2a7fd4', pants: '#2b2b33' });
+    const shopper = () => person({ outfit: chance(0.3) ? ['jacket'] : [], jacketColor: pick(['#5a3a1a', '#2a3a5a']), hat: pick(['none', 'none', 'beanie', 'cap']), hatColor: pick(['#c0392b', '#2a2a2a']) });
+    const add = (x, z, look, o) => ctx.addNPC({ x, z, look, ...o });
+    add(-8, 7.6, staff(), { name: 'Kassiererin', idle: 'bartend', span: 1, temper: 'neutral', faction: 'personal' });
+    add(-2, 7.6, staff(), { name: 'Kassierer', idle: 'bartend', span: 1, temper: 'normal', faction: 'personal' });
+    for (const x of [-9.5, -4.5, 0.5, 5.5]) add(x, rand(-6, 4), shopper(), { idle: 'wander', temper: pick(['normal', 'coward', 'aggro']), faction: 'kunde', weapon: chance(0.4) ? 'dose' : null });
+    for (const x of [-9.5, 0.5, 10.5]) add(x, rand(-6, 4), staff(), { name: 'Regalauffüller', idle: 'play', temper: pick(['normal', 'aggro']), faction: 'personal', weapon: chance(0.5) ? 'besen' : null });
+    add(-12, -10, person({ shirt: '#9fd8ff', outfit: ['apron'] }), { name: 'Fleischtheke', idle: 'bartend', temper: 'aggro', faction: 'personal', weapon: 'machete' });
+    add(11.5, 10.5, person({ shirt: '#222', pants: '#222', hat: 'cap', hatColor: '#222', build: 'buff' }), { name: 'Wachmann', idle: 'lean', yaw: Math.PI, temper: 'aggro', faction: 'security', hp: 115, dmg: 14, skill: 0.5 });
+    add(13.5, 7, shopper(), { idle: 'talk', temper: 'coward', faction: 'kunde' });
+    add(-14, 2, shopper(), { idle: 'talk', temper: 'normal', faction: 'kunde' });
+    add(14, -2, person({ shirt: '#f1f1f1', outfit: ['vest', 'tie'], vestColor: '#2a7fd4', accent: '#c0392b', glasses: 'glasses', hairStyle: 'short', beard: 'mustache', build: 'huge', scale: 1.3 }), { name: 'Filialleiter Krawuttke', boss: true, idle: 'talk', yaw: -Math.PI / 2, temper: 'aggro', hp: 370, dmg: 18, speed: 3.1, skill: 0.5, weapon: 'loescher', voice: 0.7, faction: 'personal' });
+  },
+  update(g, dt) {
+    const C = g.world.custom;
+    if (!C?.shelves) return;
+    // bodies slammed into a shelf start a can avalanche
+    for (const s of C.shelves) {
+      s.cd -= dt;
+      if (s.cd > 0) continue;
+      for (const n of g.npcs) {
+        if (!(g.time - (n.wallSlamT ?? -9) < 0.15) || n.pos.z < s.z0 - 0.5 || n.pos.z > s.z1 + 0.5 || Math.abs(n.pos.x - s.x) > 1.1) continue;
+        s.cd = 5;
+        for (let i = 0; i < 6; i++) {
+          const it = g.items.spawn('dose', s.x + rand(-0.4, 0.4), 2.0, n.pos.z + rand(-0.8, 0.8));
+          if (!it) continue;
+          it.asleep = false;
+          it.onGround = false;
+          it.vel.set(rand(-2, 2), rand(0, 2), rand(-2, 2));
+          it.angVel.set(rand(-10, 10), rand(-10, 10), rand(-10, 10));
+        }
+        Audio.play('metal', n.pos, 1.6);
+        g.particles.text(n.headPos.add(new THREE.Vector3(0, 0.7, 0)), 'KONSERVEN-LAWINE!', '#ffd23b', 1.3);
+        if (n.lastHitBy?.isPlayer) g.comedy?.bonus('KONSERVEN-LAWINE', 90, 9);
+        break;
+      }
+    }
+  },
+  fx(g) {
+    const C = g.world.custom;
+    if (!C?.doors) return;
+    // automatic doors slide open when someone comes close
+    const near = [g.player, g.remote, ...g.npcs].some((q) => q?.pos && Math.hypot(q.pos.x - 11.5, q.pos.z - 12.3) < 2.6);
+    C.doorOpen = (C.doorOpen || 0) + ((near ? 1 : 0) - (C.doorOpen || 0)) * 0.12;
+    C.doors[0].position.x = 10.6 - C.doorOpen * 1.5;
+    C.doors[1].position.x = 12.4 + C.doorOpen * 1.5;
+  },
+};
+
+// ============== MAP 10: Wrestling-Arena ==============
+const wrestling = {
+  id: 'wrestling',
+  tint: [1.06, 1.0, 0.95],
+  sat: 1.25,
+  dust: 0xfff0c0,
+  name: 'Arena „Knochenbruch“',
+  sub: 'Ring · Tribüne · Kommentatorentisch · Rampe',
+  desc: 'Seile, die dich zurückschleudern, Pyrotechnik und Wrestler mit absurden Ring-Namen. Der Fleischberg wartet.',
+  color: '#d4a017',
+  music: 'synth',
+  musicFile: 'audio/cantina.mp3',
+  fog: [0x100a08, 20, 52],
+  hemi: [0xffe0c0, 0x2a1a10, 0.55],
+  sun: [0xffffff, 0.45],
+  envI: 0.3,
+  gravity: 16,
+  player: [0, 12, 0],
+  build(ctx) {
+    const W = ctx.world;
+    const floor = mat('#ffffff', { map: Tex.stone('#3a3a40') });
+    const wall = mat('#ffffff', { map: Tex.panel('#1a1418') });
+    room(ctx, 36, 30, 8, { floor, wallLow: wall, wallHigh: wall, ceil: wall, lowH: 2, floorUV: 0.5, wallUV: 0.4 });
+    // the ring
+    const R = 3.6;
+    W.addBox(0, 0, 0, R * 2, 0.9, R * 2, mat('#ffffff', { map: Tex.panel('#e8e4dc') }), { uv: 0.4 });
+    W.addBox(0, 0.9, 0, R * 2 - 0.1, 0.02, R * 2 - 0.1, '#2a5aa8', { collide: false });
+    W.addBox(0, 0.92, 0, 2.2, 0.01, 2.2, '#ffffff', { collide: false });
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      W.addBox(sx * R, 0.9, sz * R, 0.22, 1.5, 0.22, '#d4a017', { metal: 0.6 });
+      W.addBox(sx * (R + 0.5), 0, sz * (R + 0.5), 1.0, 0.45, 1.0, '#555'); // corner steps
+    }
+    const ropeCols = ['#d62828', '#ffffff', '#2a5aa8'];
+    for (let i = 0; i < 3; i++) {
+      const y = 1.25 + i * 0.38;
+      for (const s of [-1, 1]) {
+        W.addBox(0, y, s * R, R * 2, 0.06, 0.06, ropeCols[i], { collide: false });
+        W.addBox(s * R, y, 0, 0.06, 0.06, R * 2, ropeCols[i], { collide: false });
+      }
+    }
+    // tribunes with a voxel crowd
+    const crowdCols = ['#c0392b', '#2a7fd4', '#ffd23b', '#f1f1f1', '#222', '#2f9a4a', '#ff7a3b', '#e0ac7e'];
+    for (const [cx, cz, w, d, ax] of [[0, -13.2, 30, 3, 'x'], [-16, 0, 3, 24, 'z'], [16, 0, 3, 24, 'z']]) {
+      for (let r = 0; r < 3; r++) {
+        const off = r * 0.9 * (ax === 'x' ? -1 : Math.sign(cx));
+        const bx = ax === 'x' ? cx : cx + off, bz = ax === 'x' ? cz + off : cz;
+        W.addBox(bx, 0, bz, ax === 'x' ? w : 0.9, 0.5 + r * 0.5, ax === 'x' ? 0.9 : d, '#2a2a30');
+        const n = Math.floor((ax === 'x' ? w : d) / 0.7);
+        for (let k = 0; k < n; k++) {
+          const t = -((ax === 'x' ? w : d) / 2) + 0.35 + k * 0.7;
+          const px = ax === 'x' ? bx + t : bx, pz = ax === 'x' ? bz : bz + t;
+          W.addBox(px, 0.5 + r * 0.5, pz, 0.35, 0.5, 0.25, pick(crowdCols), { collide: false, cast: false });
+          W.addBox(px, 1.0 + r * 0.5, pz, 0.22, 0.22, 0.22, pick(SKINS), { collide: false, cast: false });
+        }
+      }
+    }
+    W.addBox(0, 0, -10.8, 30, 1.1, 0.12, '#111'); // barrier
+    // commentator table
+    const ch = table(ctx, -6, -9.6, 3, 1, 0.78, '#1a1a1a', '#111');
+    W.addBox(-6, ch, -9.4, 0.5, 0.35, 0.05, '#2bf3ff', { collide: false, emissive: '#2bf3ff', ei: 0.8 });
+    // entrance ramp and screen
+    W.addBox(0, 0, 13, 6, 0.45, 3, '#2a2a30');
+    neonSign(ctx, 'KNOCHENBRUCH', 0, 4.5, 14.85, 9, '#ffd23b', Math.PI);
+    for (const x of [-12, 12]) for (let i = 0; i < 4; i++) ctx.items.spawn(pick(['stuhl', 'stuhl', 'besen']), x + rand(-1, 1), 0, 9 + rand(-1, 1), { upright: true, color: '#9aa3ad' });
+    for (let i = 0; i < 4; i++) ctx.items.spawn('stuhl', rand(-8, 8), 0, rand(5, 10), { upright: true, color: '#9aa3ad' });
+    ctx.items.spawn('mikrofon', -6, ch, -9.6);
+    // ring spotlights
+    pointLight(ctx, 0, 6, 0, 0xffffff, 14, 14);
+    pointLight(ctx, -4, 6, 4, 0xffd0a0, 6, 12, false);
+    pointLight(ctx, 4, 6, -4, 0xa0d0ff, 6, 12, false);
+    pointLight(ctx, 0, 4, 12, 0xffd23b, 6, 10, false);
+    W.custom = { R, posts: [[-R, -R], [R, -R], [-R, R], [R, R]] };
+    // ---- NPCs ----
+    const wrestler = (o = {}) => person({ sleeves: 'none', shirt: pick(['#e0ac7e', '#c68642', '#f1c9a5']), pants: pick(['#d62828', '#2a5aa8', '#ffd23b', '#111']), build: pick(['buff', 'huge']), hat: pick(['headband', 'bandana', 'none']), hatColor: pick(['#d62828', '#ffd23b']), ...o });
+    const fan = () => person({ hat: pick(['none', 'cap']), hatColor: '#d62828' });
+    const add = (x, z, look, o) => ctx.addNPC({ x, z, look, ...o });
+    add(-1.5, 0.5, wrestler(), { name: 'El Gato Loco', idle: 'lean', y: 0.92, temper: 'aggro', faction: 'ring', hp: 130, dmg: 15, skill: 0.55 });
+    add(1.5, -0.5, wrestler(), { name: 'Kalle Knochenbrecher', idle: 'lean', y: 0.92, temper: 'aggro', faction: 'ring', hp: 130, dmg: 15, skill: 0.55 });
+    add(0, 2.2, person({ shirt: '#ffffff', stripe: '#111', pants: '#111' }), { name: 'Ringrichter', idle: 'talk', y: 0.92, temper: 'coward', faction: 'offiziell' });
+    add(-7, -9.2, person({ outfit: ['jacket', 'tie'], jacketColor: '#141414', accent: '#d62828' }), { name: 'Kommentator Rolf', idle: 'talk', yaw: 0, temper: 'coward', faction: 'presse' });
+    add(-5, -9.2, person({ outfit: ['jacket', 'tie'], jacketColor: '#141414', accent: '#2a7fd4' }), { name: 'Kommentator Uwe', idle: 'talk', yaw: 0, temper: 'normal', faction: 'presse' });
+    for (let i = 0; i < 6; i++) add(rand(-10, 10), rand(-9, -6), fan(), { idle: 'dance', temper: pick(['normal', 'aggro', 'normal']), faction: 'fans', weapon: chance(0.3) ? 'flasche' : null });
+    for (let i = 0; i < 3; i++) add(rand(-12, 12), rand(5, 9), fan(), { idle: 'talk', temper: pick(['normal', 'aggro']), faction: 'fans' });
+    add(-13, 9, person({ shirt: '#222', pants: '#222', hat: 'cap', hatColor: '#ffd23b', build: 'buff' }), { name: 'Security', idle: 'lean', temper: 'aggro', faction: 'security', hp: 115, dmg: 14 });
+    add(13, 9, person({ shirt: '#222', pants: '#222', hat: 'cap', hatColor: '#ffd23b', build: 'buff' }), { name: 'Security', idle: 'lean', temper: 'aggro', faction: 'security', hp: 115, dmg: 14 });
+    add(0, 13, wrestler({ build: 'huge', scale: 1.45, hairStyle: 'bald', beard: 'long', pants: '#111', outfit: ['belt'], hat: 'none' }), { name: 'Der Fleischberg', boss: true, idle: 'lean', y: 0.45, yaw: Math.PI, temper: 'aggro', hp: 430, dmg: 20, speed: 3.0, skill: 0.5, voice: 0.5, faction: 'ring' });
+  },
+  update(g, dt) {
+    const C = g.world.custom, F = g.mapFx;
+    if (!C?.R) return;
+    // the ropes throw you back into the ring
+    for (const n of [...g.npcs]) {
+      if (n.koed || n.override || n.pos.y < 0.8) continue;
+      const out = Math.abs(n.pos.x) > C.R - 0.45 ? 'x' : Math.abs(n.pos.z) > C.R - 0.45 ? 'z' : null;
+      if (!out) continue;
+      const v = n.vel[out], s = Math.sign(n.pos[out]);
+      if (v * s < 3 || n.ropeCD > g.time) continue;
+      n.ropeCD = g.time + 0.6;
+      n.vel[out] = -v * 1.25;
+      n.vel.y = Math.max(n.vel.y, 2.2);
+      n.knockT = Math.max(n.knockT, 0.4);
+      Audio.play('twang', n.pos, 1.4);
+      g.particles.text(n.headPos.add(new THREE.Vector3(0, 0.5, 0)), pick(['SEILE!', 'ZURÜCKGEFEDERT!', 'BOING!']), '#ffd23b', 1.1);
+      if (n.lastHitBy?.isPlayer) g.comedy?.bonus('IN DIE SEILE', 70, 7);
+    }
+    // pyrotechnics when the crowd goes wild
+    if (g.brawlStarted) {
+      F.pyroT = (F.pyroT ?? 3) - dt;
+      if (F.pyroT <= 0) {
+        F.pyroT = 9;
+        for (const [x, z] of C.posts) g.particles.spawn(new THREE.Vector3(x, 2.4, z), { count: 30, colors: [0xffd23b, 0xff7a1f, 0xffffff], speed: 3, up: 9, size: 0.06, life: 1.2, glow: true, gravity: 6, spread: 0.3 });
+        Audio.play('thud', new THREE.Vector3(0, 2, 0), 2);
+        Audio.play('crowd', null, 1.3);
+      }
+    }
+  },
+};
+
+// ============== MAP 11: Piratenschiff im Sturm ==============
+const piratensturm = {
+  id: 'piratensturm',
+  tint: [0.9, 0.98, 1.1],
+  sat: 1.05,
+  dust: 0xd0e8ff,
+  name: 'Piratenschiff im Sturm',
+  sub: 'Deck · Masten · Kapitänskajüte · Kanonen',
+  desc: 'Blitze, Regen und ein Schiff, das Stück für Stück sinkt, während ihr euch prügelt. Masten brechen, das Wasser steigt.',
+  color: '#3a6aa8',
+  music: 'shanty',
+  musicFile: 'audio/bucht.mp3',
+  fog: [0x0a1220, 14, 44],
+  hemi: [0x8aa8d8, 0x101a2a, 0.65],
+  sun: [0xb0c8ff, 0.35],
+  envI: 0.25,
+  gravity: 16,
+  player: [-10, 0, -Math.PI / 2],
+  build(ctx) {
+    const W = ctx.world;
+    const deck = mat('#ffffff', { map: Tex.planks('#6b4a2e', 'deck') });
+    const rail = mat('#ffffff', { map: Tex.planks('#4a2c17', 'rail') });
+    const sky = mat('#0c1626', { emissive: '#0a1424', ei: 0.6 });
+    room(ctx, 32, 16, 12, { floor: deck, wallLow: rail, wallHigh: sky, ceil: sky, lowH: 1.1, floorUV: 0.5, wallUV: 0.5 });
+    // masts with sails
+    const masts = [];
+    for (const x of [-5, 5]) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, 0);
+      g.add(box(0.45, 10, 0.45, '#4a2c17').translateY(5));
+      g.add(box(0.2, 0.2, 7, '#4a2c17').translateY(8));
+      g.add(box(0.2, 0.2, 5, '#4a2c17').translateY(4.2));
+      const sail = box(0.05, 3.4, 6.4, '#e8e0cc', { cast: true });
+      sail.position.set(0.2, 6.1, 0);
+      g.add(sail);
+      const top = box(0.6, 0.5, 0.6, '#3a2412');
+      top.position.y = 9.4;
+      g.add(top);
+      W.addMesh(g);
+      W.addCollider(x - 0.25, 0, -0.25, x + 0.25, 10, 0.25);
+      masts.push({ g, x, fallen: false });
+    }
+    // quarterdeck and wheel
+    W.addBox(12.5, 0, 0, 7, 0.45, 15, deck, { uv: 0.5 });
+    W.addBox(9.1, 0.45, 0, 0.12, 0.9, 15, rail, { collide: false });
+    W.addBox(13.5, 0.45, 0, 0.4, 1.2, 0.4, '#3a2412');
+    const wheel = new THREE.Group();
+    wheel.position.set(13.2, 1.6, 0);
+    for (let i = 0; i < 4; i++) wheel.add(box(0.06, 1.2, 0.06, '#7a4b2a').rotateX((i / 4) * Math.PI));
+    W.addMesh(wheel);
+    anim(ctx, (t) => (wheel.rotation.x = Math.sin(t * 0.7) * 1.2));
+    // captain's cabin
+    W.addBox(-13.5, 0, 0, 3, 3, 8, rail);
+    W.addBox(-11.98, 0.6, 0, 0.05, 1.8, 1.0, '#1a0e06', { collide: false });
+    // cannons along both sides (stuffable!)
+    for (const x of [-8, -2, 3, 8]) {
+      for (const side of [-1, 1]) {
+        W.addBox(x, 0, side * 6.9, 0.45, 0.35, 0.9, '#5a3a22');
+        W.addBox(x, 0.25, side * 7.3, 0.24, 0.24, 1.0, '#1c1c1c', { metal: 0.6 });
+        (W.cannons || (W.cannons = [])).push({ pos: new THREE.Vector3(x, 0.37, side * 7.3), dir: new THREE.Vector3(0, 0.12, side).normalize() });
+      }
+    }
+    for (let i = 0; i < 6; i++) ctx.items.spawn('fass', rand(-10, 8), 0, rand(-6, 6), { upright: true });
+    for (let i = 0; i < 5; i++) ctx.items.spawn(pick(['saebel', 'ruder', 'kanonenkugel', 'anker', 'flasche']), rand(-10, 8), 0, rand(-6, 6));
+    for (let i = 0; i < 4; i++) W.addBox(rand(-10, 7), 0, rand(-5.5, 5.5), 1.0, 0.8, 1.0, mat('#ffffff', { map: Tex.planks('#8a5a32', 'kiste') }), { uv: 0.6 });
+    // rising sea water
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(32, 16, 16, 8), new THREE.MeshStandardMaterial({ color: 0x1a4a7a, transparent: true, opacity: 0.72, roughness: 0.15, metalness: 0.1, emissive: 0x05182a }));
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = -0.5;
+    W.addMesh(water);
+    // rain
+    const N = 1400, pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      pos[i * 3] = rand(-16, 16);
+      pos[i * 3 + 1] = rand(0, 11);
+      pos[i * 3 + 2] = rand(-8, 8);
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const rain = new THREE.Points(rg, new THREE.PointsMaterial({ color: 0xa8c8ff, size: 0.05, transparent: true, opacity: 0.6, depthWrite: false }));
+    rain.layers.set(1);
+    W.addMesh(rain);
+    pointLight(ctx, -13, 3.4, 0, 0xffb060, 5, 9);
+    pointLight(ctx, 0, 5, 0, 0x8ab0ff, 4, 16, false);
+    pointLight(ctx, 12, 3, 0, 0xffb060, 5, 9);
+    W.custom = { masts, water, rain, rg };
+    // ---- NPCs ----
+    const pirate = (o = {}) => person({ shirt: pick(['#f1e6d0', '#7a1a1a', '#1a1a1a']), stripe: chance(0.3) ? '#c0392b' : null, pants: pick(['#3a2a1a', '#2a2a3a']), hat: pick(['bandana', 'tricorn', 'none', 'bandana']), hatColor: pick(['#c0392b', '#1a1a1a']), glasses: pick(['none', 'eyepatch', 'none']), beard: pick(['full', 'long', 'mustache', 'goatee']), ...o });
+    const add = (x, z, look, o) => ctx.addNPC({ x, z, look, ...o });
+    for (let i = 0; i < 12; i++) add(rand(-9, 8), rand(-5.5, 5.5), pirate(), { idle: pick(['drink', 'talk', 'lean']), temper: pick(['aggro', 'normal', 'aggro', 'coward']), faction: pick(['crew', 'meuterer']), weapon: chance(0.5) ? pick(['saebel', 'flasche', 'ruder']) : null });
+    add(-12, -3, pirate({ outfit: ['apron'] }), { name: 'Smutje', idle: 'bartend', temper: 'normal', faction: 'crew', weapon: 'pfanne' });
+    add(5, 2, pirate(), { name: 'Ausguck', idle: 'lean', temper: 'coward', faction: 'crew' });
+    add(13, -2, pirate({ hat: 'tricorn', hatColor: '#111', outfit: ['jacket'], jacketColor: '#7a1a1a', beard: 'long', hair: '#1c1209', glasses: 'eyepatch', build: 'huge', scale: 1.35 }), { name: 'Käpt’n Sturmbart', boss: true, idle: 'talk', y: 0.45, yaw: -Math.PI / 2, temper: 'aggro', hp: 400, dmg: 19, speed: 3.0, skill: 0.5, weapon: 'saebel', voice: 0.55, faction: 'crew' });
+  },
+  onBrawl(g) {
+    g.mapFx.sinking = 1;
+    g.hud.banner('DAS SCHIFF LECKT!', '#7ab8ff', 2);
+    g.remote?.game.hud.banner('DAS SCHIFF LECKT!', '#7ab8ff', 2);
+  },
+  update(g, dt) {
+    const F = g.mapFx, C = g.world.custom;
+    if (!C?.masts) return;
+    // lightning with thunder
+    F.boltT = (F.boltT ?? 4) - dt;
+    if (F.boltT <= 0) {
+      F.boltT = rand(5, 11);
+      F.flashAt = g.time;
+      setTimeout(() => Audio.play('thud', null, 2.4), rand(150, 700));
+    }
+    if (!F.sinking) return;
+    F.sink = Math.min(1, (F.sink || 0) + dt / 110);
+    const level = -0.5 + F.sink * 1.25;
+    // the ship lists: loose things and people slide towards the low side
+    const slide = F.sink * 2.2;
+    for (const n of g.npcs) {
+      if (n.koed || n.override || !n.onGround) continue;
+      n.vel.z += slide * dt;
+      if (level > n.pos.y + 0.15) n.wetT = 3;
+    }
+    for (const it of g.items.list) if (!it.holder && !it.dead && it.onGround && Math.random() < dt * slide) {
+      it.asleep = false;
+      it.vel.z += rand(1, 2.5);
+    }
+    // masts break at certain points
+    for (const [i, at] of [[0, 0.35], [1, 0.7]]) {
+      const m = C.masts[i];
+      if (!m.fallen && F.sink >= at) {
+        m.fallen = true;
+        F['mast' + i] = g.time;
+        Audio.play('crack', new THREE.Vector3(m.x, 6, 0), 2.5);
+        g.hud.banner('DER MAST BRICHT!', '#ffd27a', 1.8);
+        g.remote?.game.hud.banner('DER MAST BRICHT!', '#ffd27a', 1.8);
+        setTimeout(() => {
+          Audio.play('wood', new THREE.Vector3(m.x, 0, 4), 2.5);
+          g.shakeAt?.(new THREE.Vector3(m.x, 0, 4), 0.8);
+          for (const n of g.npcs) if (!n.koed && Math.abs(n.pos.x - m.x) < 0.9 && n.pos.z > 0) {
+            n.hp -= 40;
+            n.flatT = 2.5;
+            n.stunT = Math.max(n.stunT, 2.5);
+            if (n.hp <= 0) n.knockOut({ dir: new THREE.Vector3(0, 0, 1), knock: 0.5, attacker: g.player });
+          }
+        }, 1100);
+      }
+    }
+    if (F.sink > 0.2 && Math.random() < dt * 2) g.particles.spawn(new THREE.Vector3(rand(-14, 14), level + 0.05, rand(-7, 7)), { count: 3, colors: [0xffffff, 0xa8d8ff], speed: 1.5, up: 2, size: 0.05, life: 0.8 });
+  },
+  fx(g, dt) {
+    const F = g.mapFx, C = g.world.custom;
+    if (!C?.water) return;
+    const level = -0.5 + (F.sink || 0) * 1.25;
+    C.water.position.y += (level - C.water.position.y) * 0.05;
+    const wp = C.water.geometry.attributes.position;
+    for (let i = 0; i < wp.count; i++) wp.setZ(i, Math.sin(g.time * 1.6 + wp.getX(i) * 0.6 + wp.getY(i) * 0.4) * 0.06);
+    wp.needsUpdate = true;
+    // falling rain
+    const rp = C.rg.attributes.position;
+    for (let i = 0; i < rp.count; i++) {
+      let y = rp.getY(i) - dt * 14;
+      if (y < 0) y = 11;
+      rp.setY(i, y);
+      rp.setX(i, rp.getX(i) + dt * 2);
+      if (rp.getX(i) > 16) rp.setX(i, -16);
+    }
+    rp.needsUpdate = true;
+    // masts topple
+    C.masts.forEach((m, i) => {
+      if (!F['mast' + i]) return;
+      m.t0 ??= g.time; // local clock (host and client clocks differ)
+      const k = Math.min(1, (g.time - m.t0) / 1.1);
+      m.g.rotation.x = (k * k) * 1.45;
+    });
+    // lightning flash
+    if (F.flashAt !== C.lastFlash) {
+      C.lastFlash = F.flashAt;
+      C.flashLocal = g.time;
+    }
+    const fl = F.flashAt && g.time - (C.flashLocal ?? -9) < 0.18;
+    g.scene.traverse((o) => o.isHemisphereLight && (o.intensity = fl ? 3.2 : 0.65 - (F.sink || 0) * 0.2));
+  },
+};
+
+// ============== MAP 12: Bürokratie-Hölle ==============
+const buero = {
+  id: 'buero',
+  tint: [0.98, 1.02, 1.0],
+  sat: 1.05,
+  dust: 0xf0f0e0,
+  name: 'Bürokratie-Hölle',
+  sub: 'Großraumbüro · Kopierer · Konferenzraum · Chefbüro',
+  desc: 'Montagmorgen, der Kopierer streikt, und Dr. Stempel will den Bericht. Zeit für ein Meeting mit der Faust.',
+  color: '#7a8a9a',
+  music: 'synth',
+  musicFile: 'audio/menu.mp3',
+  fog: [0x1a1c20, 22, 50],
+  hemi: [0xf0f4ff, 0x4a4a50, 0.95],
+  sun: [0xfff8f0, 0.5],
+  envI: 0.35,
+  gravity: 16,
+  player: [0, 10.5, 0],
+  build(ctx) {
+    const W = ctx.world;
+    const floor = mat('#ffffff', { map: Tex.carpet() });
+    const wall = mat('#ffffff', { map: Tex.panel('#dadde2') });
+    room(ctx, 32, 24, 3.6, { floor, wallLow: wall, wallHigh: wall, ceil: mat('#ffffff', { map: Tex.panel('#f1f1f1') }), lowH: 1.0, floorUV: 0.7, wallUV: 0.5 });
+    for (let x = -12; x <= 12; x += 4) for (let z = -9; z <= 9; z += 6) W.addBox(x, 3.48, z, 0.3, 0.06, 2.4, '#ffffff', { collide: false, emissive: '#f0f8ff', ei: 1.4, cast: false });
+    // cubicles
+    const part = '#8a96a8';
+    for (const cx of [-6, -1, 4]) {
+      for (const cz of [-4, 1, 6]) {
+        W.addBox(cx, 0, cz - 1.5, 4, 1.3, 0.08, part);
+        W.addBox(cx - 2, 0, cz, 0.08, 1.3, 3, part);
+        const dh = table(ctx, cx - 0.6, cz - 0.9, 1.8, 0.8, 0.75, '#c8b08a', '#555');
+        W.addBox(cx - 0.6, dh, cz - 1.15, 0.6, 0.4, 0.05, '#222', { collide: false });
+        W.addBox(cx - 0.6, dh + 0.05, cz - 1.12, 0.52, 0.32, 0.02, '#4aa8ff', { collide: false, emissive: '#2a6aaa', ei: 1 });
+        ctx.items.spawn(pick(['tablett', 'gummihuhn', 'schluessel', 'krug']), cx - 0.2, dh, cz - 0.8);
+        ctx.items.spawn('stuhl', cx - 0.6, 0, cz - 0.1, { upright: true, rotY: Math.PI, color: '#222' });
+      }
+    }
+    // copier and water cooler
+    W.addBox(12.5, 0, -9.5, 1.4, 1.1, 0.9, '#e8e8e8');
+    W.addBox(12.5, 1.1, -9.5, 1.2, 0.1, 0.8, '#bbb', { collide: false });
+    W.addBox(12.9, 0.9, -9.04, 0.3, 0.15, 0.02, '#7dff6a', { collide: false, emissive: '#3a9a2a', ei: 1 });
+    W.addBox(12.5, 0, -6.5, 0.5, 1.0, 0.5, '#f1f1f1');
+    W.addBox(12.5, 1.0, -6.5, 0.4, 0.5, 0.4, '#4aa8ff', { collide: false, transparent: true, opacity: 0.6 });
+    // file shelves
+    for (let z = -10; z <= 10; z += 2.5) W.addBox(15.4, 0, z, 0.8, 2.2, 2.2, '#5a6470');
+    // conference room with glass walls
+    glassPane(W, -10, -6.2, 2.6, 0);
+    glassPane(W, -13.6, -6.2, 2.6, 0);
+    glassPane(W, -8.3, -8.6, 2.6, Math.PI / 2);
+    const conf = table(ctx, -12, -9.2, 5, 1.6, 0.76, '#5a3a1a', '#222');
+    scatterOnTable(ctx, -12, -9.2, 5, 1.6, conf, ['krug', 'tablett', 'flasche'], 4);
+    W.addBox(-12, 1.0, -11.85, 3, 1.6, 0.05, '#f8f8f8', { collide: false }); // whiteboard
+    // boss office
+    W.addBox(11.5, 0, 8.8, 4.5, 0.02, 4, '#7a1a1a', { collide: false });
+    const bd = table(ctx, 11.5, 8, 3, 1.2, 0.8, '#3a1a0a', '#2a1206');
+    W.addBox(11.5, bd, 7.8, 0.4, 0.5, 0.05, '#111', { collide: false });
+    ctx.items.spawn('gartenzwerg', 14.5, 0, 10.8, { upright: true });
+    for (let i = 0; i < 3; i++) ctx.items.spawn(pick(['loescher', 'besen', 'tablett']), rand(-12, 10), 0, rand(-8, 9), { upright: false });
+    pointLight(ctx, -8, 3.2, 0, 0xf0f8ff, 6, 15, false);
+    pointLight(ctx, 6, 3.2, 0, 0xf0f8ff, 6, 15, false);
+    pointLight(ctx, 11.5, 3.2, 8, 0xfff0d0, 5, 9, false);
+    W.custom = { copier: new THREE.Vector3(12.5, 1.1, -9.5), cooler: new THREE.Vector3(12.5, 1.0, -6.5), cd: 0 };
+    // ---- NPCs ----
+    const worker = (o = {}) => person({ shirt: pick(['#f1f1f1', '#9fc8e8', '#e8d8c8', '#c8e8c8']), outfit: chance(0.5) ? ['tie'] : [], accent: pick(['#c0392b', '#2a3a5a', '#2f9a4a']), pants: pick(['#2b2b33', '#3a3a3a', '#5a4a3a']), glasses: pick(['none', 'glasses', 'none']), ...o });
+    const add = (x, z, look, o) => ctx.addNPC({ x, z, look, ...o });
+    for (const cx of [-6, -1, 4]) for (const cz of [-4, 1, 6]) if (chance(0.75)) add(cx - 0.6, cz - 0.1, worker(), { idle: 'play', yaw: Math.PI, temper: pick(['normal', 'coward', 'aggro', 'normal']), faction: pick(['vertrieb', 'it', 'buchhaltung']) });
+    add(12, -8.3, worker(), { name: 'Praktikant', idle: 'talk', temper: 'coward', faction: 'it', hp: 40 });
+    add(11.5, -5.8, worker(), { name: 'Klatsch-Tante', idle: 'talk', temper: 'normal', faction: 'buchhaltung' });
+    add(-12, -8.2, worker({ outfit: ['jacket', 'tie'], jacketColor: '#2a2a3a' }), { name: 'Meeting-Mike', idle: 'talk', yaw: Math.PI, temper: 'aggro', faction: 'vertrieb' });
+    add(-13.5, -10.2, worker({ outfit: ['jacket'], jacketColor: '#4a2a4a' }), { name: 'HR-Heike', idle: 'talk', yaw: 0, temper: 'aggro', faction: 'hr', weapon: 'tablett' });
+    add(0, 10, person({ shirt: '#5a6a8a', outfit: ['apron'], hat: 'cap', hatColor: '#5a6a8a' }), { name: 'Hausmeister', idle: 'wander', temper: 'aggro', faction: 'technik', weapon: 'besen', hp: 90 });
+    add(9, -2, worker({ shirt: '#111', glasses: 'glasses', hairStyle: 'long', beard: 'full' }), { name: 'IT-Ingo', idle: 'play', temper: 'normal', faction: 'it' });
+    add(11.5, 9.4, worker({ outfit: ['jacket', 'tie'], jacketColor: '#141414', accent: '#d4a017', hairStyle: 'bald', beard: 'mustache', glasses: 'glasses', build: 'huge', scale: 1.3 }), { name: 'Chef Dr. Stempel', boss: true, idle: 'talk', yaw: Math.PI, temper: 'aggro', hp: 370, dmg: 18, speed: 3.0, skill: 0.5, weapon: 'tablett', voice: 0.75, faction: 'chef' });
+  },
+  update(g, dt) {
+    const C = g.world.custom;
+    if (!C?.copier) return;
+    C.cd -= dt;
+    if (C.cd > 0) return;
+    // anything flying into the copier: paper storm; into the cooler: flood
+    const hitNear = (p) => g.items.list.some((it) => it.flying && it.pos.distanceTo(p) < 0.9) || g.npcs.some((n) => Math.hypot(n.vel.x, n.vel.z) > 4 && n.pos.distanceTo(p.clone().setY(n.pos.y)) < 1.1);
+    if (hitNear(C.copier)) {
+      C.cd = 2;
+      g.particles.spawn(C.copier.clone().add(new THREE.Vector3(0, 0.3, 0)), { count: 60, colors: [0xffffff, 0xf4f4f4, 0xe8e8e8], speed: 5, up: 4, size: 0.09, sizeVar: 0.5, life: 3, gravity: 2, bounce: 0.1 });
+      g.particles.text(C.copier.clone().add(new THREE.Vector3(0, 1, 0)), pick(['PAPIERSTAU!', 'KOPIERER KAPUTT!', 'TONER!']), '#ffffff', 1.3);
+      Audio.play('metal', C.copier, 1.5);
+      g.comedy?.bonus('PAPIERSTURM', 60, 6);
+    } else if (hitNear(C.cooler)) {
+      C.cd = 2;
+      g.comedy?.puddle?.(C.cooler.clone().setY(0));
+      g.comedy?.puddle?.(C.cooler.clone().setY(0).add(new THREE.Vector3(-1, 0, 0)));
+      g.particles.spawn(C.cooler, { count: 40, colors: [0x9fd8ff, 0xffffff], speed: 4, up: 3, size: 0.05, life: 1.5 });
+      g.particles.text(C.cooler.clone().add(new THREE.Vector3(0, 1, 0)), 'GLUCK GLUCK!', '#9fd8ff', 1.2);
+      Audio.play('glass', C.cooler, 1.3);
+    }
+  },
+};
+
+export const MAPS = [hafen, arcade, festzelt, orbit, bucht, cantina, neonclub, hochzeit, supermarkt, wrestling, piratensturm, buero];
 
 // ---------- generic set dressing: trims, framed art, sconces, rugs ----------
 const DECOR = {
@@ -1202,6 +2147,12 @@ const DECOR = {
   orbit: { trim: '#20262e', art: 'space', sconce: 0x60d0ff, rug: ['#2a3440', '#60d0ff'], rugs: 1, rail: 0.9, glow: true },
   bucht: { glass: 0, trim: null, art: 'pirate', sconce: 0xff8030, rug: ['#5a2a10', '#e0c070'], rugs: 1, torch: true },
   cantina: { trim: '#4a2a14', art: 'desert', sconce: 0xffa050, rug: ['#b03020', '#f0c040'], rugs: 3, rail: 1.1 },
+  neonclub: { glass: 0, trim: '#1a0a2a', art: 'neon', sconce: 0xff40ff, rug: null, rugs: 0, rail: 1.2, glow: true },
+  hochzeit: { glass: 0, trim: '#d4a017', art: 'alps', sconce: 0xffe0b0, rug: ['#7a1030', '#ffd23b'], rugs: 2, rail: 1.3 },
+  supermarkt: { glass: 0, trim: '#2a7fd4', art: 'sea', sconce: 0xf0f8ff, rug: null, rugs: 0, rail: 1.0 },
+  wrestling: { glass: 0, trim: null, art: 'neon', sconce: 0xffd23b, rug: null, rugs: 0, glow: true },
+  piratensturm: { glass: 0, trim: null, art: 'pirate', sconce: 0xff8030, rug: null, rugs: 0, torch: true },
+  buero: { glass: 0, trim: '#6a7280', art: 'sea', sconce: 0xf0f8ff, rug: ['#2a3a5a', '#9ab0c8'], rugs: 1, rail: 1.0 },
 };
 const artCache = {};
 function paintingTex(kind, seed) {

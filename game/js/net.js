@@ -524,7 +524,7 @@ function buildSnapshot(game) {
   NET.events = [];
   const snap = {
     t: 'snap', time: r2(game.stats.time), score: game.comedy.score, hype: Math.round(game.comedy.hype),
-    n, it, ev, p1: packAvatar(game.player), pr: packProps(game),
+    n, it, ev, p1: packAvatar(game.player), pr: packProps(game), mf: game.mapFx,
   };
   if (r) {
     snap.p2 = {
@@ -1023,6 +1023,7 @@ function applySnapshot(game, m) {
   }
   if (NET.grave && NET.grave.size > 60) NET.grave = new Map([...NET.grave].slice(-30));
   applyProps(game, m.pr);
+  if (m.mf) game.mapFx = m.mf;
   // host avatar
   NET.p1 = unpackAvatar(m.p1);
   // shared numbers

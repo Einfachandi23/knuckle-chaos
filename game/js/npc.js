@@ -1491,6 +1491,7 @@ export class NPC {
     }
     if (this.pos.y < -0.5) this.pos.y = 0;
     if (hitWall && preSpeed > 5) {
+      this.wallSlamT = g.time; // maps react to this (shelves, etc.)
       // slammed into wall/furniture
       Audio.play('thud', this.pos, 1);
       if (preSpeed > 7) {

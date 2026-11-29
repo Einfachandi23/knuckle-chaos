@@ -13,7 +13,7 @@ export function funSetupLevel(g) {
   g.fun = { chandeliers: [], barrels: [], opa: null, opaDone: false };
   const W = g.world, b = W.bounds;
   // a chandelier in every room with a proper ceiling
-  if (g.mapDef.id !== 'bucht') {
+  if (!['bucht', 'neonclub', 'supermarkt', 'wrestling', 'piratensturm', 'buero'].includes(g.mapDef.id)) {
     const h = W.ceilingY || 4;
     for (let k = 0, made = 0; k < 60 && made < 2; k++) {
       const x = rand(b.minX + 3, b.maxX - 3), z = rand(b.minZ + 3, b.maxZ - 3);
@@ -199,11 +199,11 @@ export function kickBarrels(player) {
   f.y = 0;
   f.normalize();
   for (const it of g.items.list) {
-    if (it.id !== 'fass' || it.holder || it.rolling || it.dead) continue;
+    if ((it.id !== 'fass' && it.id !== 'wagen') || it.holder || it.rolling || it.dead) continue;
     const to = it.pos.clone().sub(player.pos).setY(0);
     const d = to.length();
     if (d > 1.7 || to.normalize().dot(f) < 0.3) continue;
-    it.rolling = { dir: f.clone(), sp: 10, roll: 0, t: 0, hit: new Set(), heading: Math.atan2(f.x, f.z) };
+    it.rolling = { dir: f.clone(), sp: it.id === 'wagen' ? 12 : 10, roll: 0, t: 0, hit: new Set(), heading: Math.atan2(f.x, f.z), cart: it.id === 'wagen' };
     it.asleep = true;
     it.flying = false;
     it.pos.y = 0.27;
@@ -225,10 +225,16 @@ function updateBarrels(g, dt) {
     r.t += dt;
     r.sp *= Math.exp(-0.35 * dt);
     it.pos.addScaledVector(r.dir, r.sp * dt);
-    it.pos.y = 0.27;
-    r.roll += (r.sp / 0.27) * dt;
     it.obj.rotation.order = 'YXZ';
-    it.obj.rotation.set(r.roll, r.heading, Math.PI / 2);
+    if (r.cart) {
+      it.pos.y = it.def.len / 2;
+      it.mesh.position.y = -it.def.len / 2;
+      it.obj.rotation.set(0, r.heading, 0);
+    } else {
+      it.pos.y = 0.27;
+      r.roll += (r.sp / 0.27) * dt;
+      it.obj.rotation.set(r.roll, r.heading, Math.PI / 2);
+    }
     if (Math.random() < dt * 8) g.particles.spawn(it.pos.clone().setY(0.05), { count: 2, color: 0xb8a68a, speed: 0.6, size: 0.05, life: 0.4 });
     // bowl over everyone in the lane
     for (const n of g.npcs) {

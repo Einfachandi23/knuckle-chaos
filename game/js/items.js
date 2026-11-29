@@ -531,6 +531,56 @@ export const ITEM_DEFS = {
       return g;
     },
   },
+  dose: {
+    name: 'Konservendose', dmg: 8, throwDmg: 13, dur: 999, reach: 1.4, speed: 0.3, knock: 1.1, len: 0.14, r: 0.06,
+    hitSfx: 'metal', debris: [0xb0b8c0], upright: true, flipUp: true,
+    build(o = {}) {
+      const g = G();
+      const c = o.color || ['#c0392b', '#2a7fd4', '#2f9a4a', '#ffd23b'][Math.floor(Math.random() * 4)];
+      g.add(box(0.1, 0.13, 0.1, '#b0b8c0', { metal: 0.7, rough: 0.3 }).translateY(0.065));
+      g.add(box(0.105, 0.08, 0.105, c).translateY(0.065));
+      return g;
+    },
+  },
+  wagen: {
+    name: 'Einkaufswagen', dmg: 24, throwDmg: 28, dur: 6, reach: 1.9, speed: 0.75, knock: 3.0, len: 1.0, r: 0.4, twoHand: true, heavy: true,
+    hitSfx: 'metal', breakSfx: 'metal', debris: [0xb0b8c0, 0x2a7fd4], upright: true, flipUp: true,
+    build() {
+      const g = G();
+      const m = { metal: 0.8, rough: 0.35 };
+      g.add(box(0.55, 0.04, 0.8, '#b0b8c0', m).translateY(0.42));
+      g.add(box(0.04, 0.45, 0.8, '#b0b8c0', m).translateY(0.65).translateX(0.27));
+      g.add(box(0.04, 0.45, 0.8, '#b0b8c0', m).translateY(0.65).translateX(-0.27));
+      g.add(box(0.55, 0.45, 0.04, '#b0b8c0', m).translateY(0.65).translateZ(0.4));
+      g.add(box(0.55, 0.38, 0.04, '#b0b8c0', m).translateY(0.62).translateZ(-0.4));
+      g.add(box(0.6, 0.05, 0.05, '#2a7fd4').translateY(0.95).translateZ(0.48));
+      for (const [x, z] of [[-0.22, -0.32], [0.22, -0.32], [-0.22, 0.32], [0.22, 0.32]]) g.add(box(0.06, 0.12, 0.12, '#222').translateY(0.06).translateX(x).translateZ(z));
+      return g;
+    },
+  },
+  torte: {
+    name: 'Tortenstück', dmg: 4, throwDmg: 6, dur: 1, reach: 1.4, speed: 0.3, knock: 0.6, len: 0.16, r: 0.1, food: 20, fragile: true,
+    hitSfx: 'slap', breakSfx: 'slap', debris: [0xfff4f0, 0xff9ac0, 0xf2c14e], splat: 0xfff0f4,
+    build() {
+      const g = G();
+      g.add(box(0.16, 0.1, 0.12, '#f2c14e').translateY(0.05));
+      g.add(box(0.17, 0.04, 0.13, '#fff4f0').translateY(0.12));
+      g.add(box(0.05, 0.04, 0.05, '#d62828').translateY(0.16));
+      return g;
+    },
+  },
+  sektglas: {
+    name: 'Sektglas', dmg: 10, throwDmg: 14, dur: 1, reach: 1.4, speed: 0.3, knock: 0.8, len: 0.2, r: 0.05, fragile: true,
+    breakInto: ['scherbe'], breakSfx: 'glass', hitSfx: 'bonk', debris: [0xffffff, 0xf2e3a0, 0xd9ffe0], upright: true, flipUp: true,
+    build() {
+      const g = G();
+      g.add(box(0.07, 0.01, 0.07, '#e8f6ff', glass()).translateY(0.005));
+      g.add(box(0.015, 0.08, 0.015, '#e8f6ff', glass()).translateY(0.05));
+      g.add(box(0.06, 0.1, 0.06, '#e8f6ff', glass()).translateY(0.14));
+      g.add(box(0.05, 0.07, 0.05, '#f2e3a0').translateY(0.13));
+      return g;
+    },
+  },
   krueckstock: {
     name: 'Krückstock', dmg: 15, throwDmg: 12, dur: 999, reach: 2.0, speed: 0.34, knock: 2.2, len: 0.9, r: 0.04,
     hitSfx: 'wood', debris: [0x5a3a1a],

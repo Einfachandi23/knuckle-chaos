@@ -612,6 +612,7 @@ class Game {
     this.endT = -1;
     this.stats = { time: 0, kos: 0, smashed: 0, maxCombo: 0, dmg: 0, thrown: 0, hurt: 0 };
     this.comedy.reset();
+    this.mapFx = {};
     // nothing from the previous round may leak into this one
     this.timeScale = 1;
     this.slowT = 0;
@@ -863,6 +864,7 @@ class Game {
       this.peaceT = 0;
       if (!this.brawlStarted && this.state !== 'menu') {
         this.brawlStarted = true;
+        this.mapDef.onBrawl?.(this);
         this.massBrawl(atk, target);
         Audio.setLevelMusic('fight'); // murmur fades, fight music gets a bit louder
         this.hud.banner('SCHLÄGEREI!', '#ff4f4f', 1.4);
@@ -1160,6 +1162,7 @@ class Game {
     updateFlyingHats(this);
     funUpdate(this, dt);
     fun2Update(this, dt);
+    this.mapDef.update?.(this, dt);
     updateSpecials(this, dt);
     this.comedy.update(dt);
     this.cineT = (this.cineT || 0) - dt;
@@ -1466,6 +1469,7 @@ class Game {
         this.particles.update(dt);
         this.world.update(this.time, dt);
       }
+      this.mapDef?.fx?.(this, raw);
       this.hud.update(raw, this);
       this.player.applyCamera(this.camera, raw);
       this.player.animateViewmodel(raw);

@@ -45,6 +45,7 @@ export const ACHIEVEMENTS = [
   { id: 'schockwelle', tier: 'leicht', name: 'Druckwelle', desc: 'Setz die Spezialattacke Schockwelle ein.' },
   { id: 'elektro', tier: 'leicht', name: 'Unter Strom', desc: 'Schock Gegner mit dem Elektroschocker.' },
   { id: 'tuerknall', tier: 'mittel', name: 'Türsteher-Spezial', desc: 'Knall einem eingeklemmten Gegner viermal die Tür an den Kopf.' },
+  { id: 'torte', tier: 'leicht', name: 'Tortenschlacht', desc: 'Zerstör die Hochzeitstorte.' },
   { id: 'postbote', tier: 'mittel', name: 'Der Postbote klingelt zweimal', desc: 'Stopf in einer Runde 5 Sachen in Gegner.' },
   { id: 'uppercut_air', tier: 'mittel', name: 'Uppercut Airlines', desc: 'Befördere einen Gegner mit einem Uppercut richtig hoch in die Luft.' },
   { id: 'lava', tier: 'mittel', name: 'Der Boden ist Lava', desc: 'Besiege fünf Gegner, ohne selbst den Boden zu berühren.' },
