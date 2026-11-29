@@ -863,3 +863,129 @@ export function fun2OnKO(g, npc) {
   const h = npc.headPos.add(V(0, 0.4, 0));
   setTimeout(() => g.state === 'play' && g.particles.text(h, pick(['👻', '👻 tschüss', '💫', '👻 Bye!']), '#ffffff', 1.1), 450);
 }
+
+
+// ================= head clamped in a saloon door =================
+export function doorSpot(player) {
+  const P = player.game.world.props;
+  let best = null, bd = 1.9;
+  for (const d of P?.doors || []) {
+    if (d.broken || d.clamp) continue;
+    const dd = Math.hypot(d.center.x - player.pos.x, d.center.z - player.pos.z);
+    if (dd < bd) {
+      best = d;
+      bd = dd;
+    }
+  }
+  return best;
+}
+export function clampedDoorNear(player) {
+  const P = player.game.world.props;
+  for (const d of P?.doors || []) if (d.clamp && Math.hypot(d.center.x - player.pos.x, d.center.z - player.pos.z) < 2.4) return d;
+  return null;
+}
+export function clampInDoor(player, d) {
+  const g = player.game, n = player.grab;
+  if (!n) return;
+  player.grab = null;
+  n.grabbedBy = null;
+  // victim stands on the player's side, bent over, head poking through the gap
+  const side = Math.sign(player.pos.clone().sub(d.center).dot(d.openDir)) || -1;
+  const C = { npc: n, hits: 0, t: 0, anim: -1, side };
+  d.clamp = C;
+  d.o = 0.32 * -side;
+  n.attack = null;
+  Audio.play('wood', d.center, 1);
+  g.particles.text(d.center.clone().add(new THREE.Vector3(0, 1.9, 0)), pick(['EINGEKLEMMT!', 'KOPF REIN!', 'STECKT FEST!']), '#ffd27a', 1.3);
+  if (!n.koed) g.bubble(n, pick(['MEIN KOPF STECKT!', 'NICHT DIE TÜR!', 'Mach auf! MACH AUF!']));
+  g.comedy?.bonus('EINGEKLEMMT', 60, 6);
+  const yaw = Math.atan2(-d.openDir.x * side, -d.openDir.z * side);
+  n.override = (dt) => {
+    C.t += dt;
+    const sc = n.scale || 1;
+    n.pos.copy(d.center).addScaledVector(d.openDir, side * 0.62 * sc);
+    n.pos.y = 0;
+    n.yaw = yaw;
+    n.c.root.rotation.set(0, yaw, 0);
+    n.vel.set(0, 0, 0);
+    const p = resetPose(n.c.pose);
+    const w = C.t * (n.koed ? 2 : 13);
+    p.sx = 1.05;
+    p.nx = -0.25;
+    p.lkx = p.rkx = 0.35;
+    p.lhx = p.rhx = -0.2;
+    p.lsx = -1.0 + Math.sin(w) * 0.9;
+    p.rsx = -1.0 - Math.sin(w) * 0.9;
+    p.lsz = -0.5;
+    p.rsz = 0.5;
+    p.sz = Math.sin(w * 0.5) * 0.05;
+    applyPose(n.c, dt, 18);
+    // slam animation: door flies open, then crashes shut on the head
+    if (C.anim >= 0) {
+      C.anim += dt;
+      const t = C.anim;
+      if (t < 0.12) d.o = -side * (0.32 + (1.35 - 0.32) * (t / 0.12));
+      else if (t < 0.24) d.o = -side * (1.35 - (1.35 - 0.2) * ((t - 0.12) / 0.12));
+      else {
+        if (!C.hitDone) doorImpact(g, player, d, n, C);
+        d.o = -side * (0.2 + Math.sin((t - 0.24) * 30) * Math.exp(-(t - 0.24) * 8) * 0.12 + Math.min(0.12, (t - 0.24) * 0.6));
+        if (t > 0.6) C.anim = -1;
+      }
+    }
+    if (C.t > 12 || n.severed?.head) releaseDoor(g, d, n);
+    return true;
+  };
+}
+export function slamDoor(player, d) {
+  const C = d.clamp;
+  if (!C || C.anim >= 0) return;
+  C.anim = 0;
+  C.hitDone = false;
+  C.slammer = player;
+  player.recoil.R = 1;
+  Audio.play('whoosh', d.center, 1.4);
+}
+function doorImpact(g, player, d, n, C) {
+  C.hitDone = true;
+  C.hits++;
+  const head = n.headPos;
+  n.hp -= 20;
+  n.lastHitBy = player;
+  n.squashHit?.(1);
+  n.setExpr?.('popeyes', 1);
+  n.stampMark?.(n.c.head, head, 'hand');
+  Audio.play('wood', head, 2);
+  Audio.play('bonk', head, 1.6);
+  Audio.play('scream', n.pos, (n.c.spec.voice || 1) * 1.3);
+  g.particles.blood(head, d.openDir.clone().multiplyScalar(-C.side), 1.4);
+  g.particles.spawn(head, { count: 3, color: 0xfffff4, speed: 3, up: 3, size: 0.04, life: 2, bounce: 0.5, gravity: 9 });
+  g.particles.spawn(head, { count: 16, colors: [0x7a4b2a, 0x5a3a1a], speed: 3, up: 2, size: 0.04, life: 1.2 });
+  g.particles.text(head.clone().add(new THREE.Vector3(0, 0.6, 0)), pick(['KLONK!', 'TÜRKNALL!', 'BAMM!', 'AUA-TÜR!']), '#ffe14a', 1.1 + C.hits * 0.12);
+  g.shakeAt?.(head, 0.35);
+  player.trauma = Math.max(player.trauma || 0, 0.3);
+  g.comedy?.bonus('TÜR ZU!', 40 + C.hits * 20, 5);
+  if (C.hits >= 4) {
+    const gore = g.particles.gore === 'blut';
+    if (gore && !n.severed?.head && n.sever?.('head', { dir: d.openDir.clone().multiplyScalar(-C.side) })) {
+      g.hud.banner?.('TÜRSTEHER-SPEZIAL!', '#ff3b3b', 1.8);
+      g.particles.spawn(head, { count: 60, colors: [0x9a0d0d, 0xb81a1a, 0xd9605a], speed: 6, up: 3, size: 0.06, life: 2.5, bounce: 0.2 });
+    } else {
+      n.hp = 0;
+      if (!n.koed) n.knockOut({ dir: d.openDir, knock: 1, attacker: player });
+      g.hud.banner?.('AUSGESPERRT!', '#ffd23b', 1.6);
+    }
+    g.comedy?.bonus('TÜR-FINISHER', 250, 20);
+    g.ach?.unlock('tuerknall');
+    setTimeout(() => releaseDoor(g, d, n), 500);
+  } else if (n.hp <= 0 && !n.koed) n.knockOut({ dir: d.openDir, knock: 0.5, attacker: player });
+}
+function releaseDoor(g, d, n) {
+  if (!d.clamp) return;
+  d.clamp = null;
+  d.v = 6;
+  n.override = null;
+  n.c.root.rotation.set(0, n.yaw, 0);
+  n.vel.set(0, 1, 0);
+  n.onGround = false;
+  if (!n.koed) n.knockDown({ dir: d.openDir, knock: 1, attacker: g.player });
+}

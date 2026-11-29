@@ -28,6 +28,10 @@
   #rageWrap.full .bar { box-shadow: 0 0 12px 3px #ff3b3b; animation: pulse .35s infinite alternate; }
   #rageWrap .hint { display: none; font-size: 12px; font-weight: 900; color: #ff5a5a; text-shadow: 1px 1px 0 #000; margin-left: 62px; }
   #rageWrap.full .hint { display: block; }
+  #spWrap .bar { height: 10px; }
+  #spWrap .hint { display: none; font-size: 12px; font-weight: 900; color: #7df3ff; text-shadow: 1px 1px 0 #000; margin-left: 62px; }
+  #spWrap.ready .hint { display: block; }
+  #spWrap.full .bar { box-shadow: 0 0 12px 3px #2a9fff; animation: pulse .35s infinite alternate; }
   @keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.6); } }
   .topRight { position: absolute; right: 24px; top: 18px; text-align: right; }
   #hudMap { font-size: 14px; opacity: .85; text-shadow: 1px 1px 0 #000; }
@@ -306,6 +310,7 @@
     <div class="barRow"><span class="lbl">AUSDAUER</span><div class="bar"><div class="fill" id="stFill"></div></div></div>
     <div class="barRow" id="hypeRow"><span class="lbl">PUBLIKUM</span><div class="bar"><div class="fill" id="hypeFill"></div></div></div>
     <div id="rageWrap"><div class="barRow"><span class="lbl">RAUSCH</span><div class="bar"><div class="fill" id="rageFill"></div></div></div><div class="hint">[R] RAUSCH ENTFESSELN!</div></div>
+    <div id="spWrap"><div class="barRow"><span class="lbl">SPEZIAL</span><div class="bar" style="position:relative"><div class="fill" id="spFill" style="width:0%;background:linear-gradient(#7df3ff,#2a7fd4)"></div><div style="position:absolute;left:50%;top:0;bottom:0;width:3px;background:#000"></div></div></div><div class="hint">[1] SCHOCKWELLE · [2] ELEKTROSCHOCKER</div></div>
   </div>
   <div id="bossBar"><div id="bossName" class="comic outline"></div><div class="bar"><div class="fill" id="bossFill"></div></div></div>
   <div class="topRight">
@@ -371,7 +376,7 @@
       <div><kbd>B</kbd></div><div><b>Reinstopfen</b>: jeden Gegenstand (Banane, Fisch, Stuhl, abgerissener Arm …) oder einen <b>gepackten besiegten Gegner</b> (G) in jeden anderen, auch in Bosse, von vorne in den Mund stopfen, von hinten … woandershin. Mit Animation, steckt für immer, danach watschelt er nur noch gebückt<br>Mit <b>Hut oder Eimer</b>: einem Gegner aufsetzen (Eimer = blind), selbst tragen (+25 % Stil) oder als Frisbee auf Köpfe werfen</div>
       <div>Spezial-Items</div><div>Konfettikanone blendet, Mikrofon brüllt alle um, Kissen wirft weit weg, Bananenschalen lassen ausrutschen</div>
       <div><kbd>X</kbd></div><div><b>Finisher</b> bei angeschlagenen oder am Boden liegenden Gegnern: angezeigte Tasten schnell drücken → Herz rausreißen, Arm oder Kopf abreißen</div>
-      <div>Neu</div><div><b>Mit gepacktem Gegner + B</b>: in die Kanone (Piratenbucht), an Lampe/Kronleuchter hängen (dann draufhauen = Abrissbirne), kopfüber in einen Tisch rammen · <b>B mit leeren Händen</b> vor Hosenträgern: Schnalzen · <b>T</b> im Multiplayer: Chat · <b>Mit Gegenstand gegen ein Fass schlagen</b>: Bierdusche · <b>Fass treten</b>: Fass-Bowling · <b>Auf einen Rücken springen</b>: Rodeo · 10er-Combo: Disco-Fieber · Boss 5x vollstopfen: Piñata</div>
+      <div>Neu</div><div><b>Mit gepacktem Gegner + B</b>: in die Kanone (Piratenbucht), an Lampe/Kronleuchter hängen (dann draufhauen = Abrissbirne), kopfüber in einen Tisch rammen · <b>B mit leeren Händen</b> vor Hosenträgern: Schnalzen · <b>T</b> im Multiplayer: Chat · <b>1</b> Schockwelle / <b>2</b> Elektroschocker (wenn die Spezial-Leiste voll ist) · Gegner packen + B an einer Schwingtür: Kopf einklemmen, dann B zum Zuknallen · <b>H</b> zusammen drücken: High Five · Zu zweit auf denselben Gegner: Doppelschlag, einer hält fest, der andere haut: Bonusschaden · <b>Mit Gegenstand gegen ein Fass schlagen</b>: Bierdusche · <b>Fass treten</b>: Fass-Bowling · <b>Auf einen Rücken springen</b>: Rodeo · 10er-Combo: Disco-Fieber · Boss 5x vollstopfen: Piñata</div>
       <div><kbd>R</kbd></div><div>Rausch-Modus (wenn die Leiste voll ist): doppelter Schaden, Gegner fliegen</div>
       <div><kbd>ESC</kbd></div><div>Pause</div>
     </div>
@@ -417,7 +422,7 @@
     <div class="btns"><button class="big alt" id="btnMPLeave">Spiel verlassen</button><button class="big" id="btnMPBack">Zurück</button></div>
   </div>
 </div>
-<div id="partnerHud" style="display:none;position:fixed;left:18px;top:150px;z-index:6;width:240px;pointer-events:none;font:800 13px 'Segoe UI',sans-serif;color:#fff;text-shadow:0 2px 0 #000"><div class="pn">Partner</div><div style="height:9px;background:#111;border:2px solid #000;margin-top:3px"><div class="pf" style="height:100%;width:100%;background:#7ab8ff"></div></div></div>
+<div id="partnerHud" style="display:none;position:fixed;left:18px;top:150px;z-index:6;width:240px;pointer-events:none;font:800 13px 'Segoe UI',sans-serif;color:#fff;text-shadow:0 2px 0 #000"><div style="display:flex;justify-content:space-between"><span class="pn">Partner</span><span class="pp" style="font-size:11px"></span></div><div style="height:9px;background:#111;border:2px solid #000;margin-top:3px"><div class="pf" style="height:100%;width:100%;background:#7ab8ff"></div></div></div>
 <div id="chatBox" style="display:none;position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:50;width:min(560px,80vw)"><input id="chatInput" maxlength="120" placeholder="Nachricht an deinen Partner, Enter zum Senden, Esc zum Abbrechen" class="mpInput" style="width:100%;box-sizing:border-box" /></div>
 <div id="updateBox" style="display:none;position:fixed;right:18px;top:18px;z-index:45;background:#1d3b1d;border:3px solid #000;box-shadow:5px 5px 0 #000;padding:12px 14px;color:#fff;font:700 15px 'Segoe UI',sans-serif;max-width:300px"><div class="uv" style="margin-bottom:8px">Neue Version verfügbar!</div><button class="big ug" style="background:#3fbf4f;color:#000">Jetzt updaten</button> <button class="big alt ul">Später</button></div>
 <div id="verTag" style="position:fixed;right:10px;bottom:40px;z-index:11;font:600 11px 'Segoe UI',sans-serif;color:#fff;opacity:.45;pointer-events:none"></div>

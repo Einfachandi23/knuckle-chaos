@@ -24,10 +24,12 @@ import { canStuff, stuffTarget } from './stuff.js';
 import { grabTarget, releaseGrab, updateThrown } from './grab.js';
 import { hatTarget, updateFlyingHats } from './hats.js';
 import { funSetupLevel, funUpdate, funPreHit, funOnHit, nearCannon } from './fun.js';
-import { fun2Setup, fun2Update, fun2OnHit, fun2OnKO, hangSpot, tableSpot, bracesTarget } from './fun2.js';
+import { fun2Setup, fun2Update, fun2OnHit, fun2OnKO, hangSpot, tableSpot, bracesTarget, doorSpot, clampedDoorNear } from './fun2.js';
 import { bossStuffTarget } from './stuff.js';
 import { Audio } from './audio.js';
 import { rand, pick, clamp, fmtTime, chance, seedRandom, unseedRandom } from './util.js';
+import { teamMove, teamMoveFx } from './team.js';
+import { gainSpecial, updateSpecials } from './special.js';
 import { NET, netHostUpdate, netClientUpdate, netOnBuild, netInstallHooks, netOnStartMap, netOnFinish, netOnMenu, netPlayerDown, netNewSeed, setupLobby, leave as netLeave, netFeed, myName, setupUpdater, setupChat } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -166,8 +168,11 @@ class Game {
   applySettings() {
     const s = this.settings;
     s.invertY = s.invertY === '1' || s.invertY === true;
-    this.difficulty = [0.75, 1, 1.3][+s.diff];
-    this.dmgTaken = [0.42, 0.68, 1.0][+s.diff];
+    // harder all round: faster attacks, more damage, tougher enemies, more of them at once
+    this.difficulty = [1.0, 1.3, 1.6][+s.diff];
+    this.dmgTaken = [0.8, 1.15, 1.65][+s.diff];
+    this.npcHpScale = [1.0, 1.25, 1.5][+s.diff];
+    this.regenCap = [110, 85, 55][+s.diff];
     this.renderer.shadowMap.enabled = s.shadows === '1';
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, s.gfx === 'hoch' ? 2 : 1.25));
     if (this.composer) this.onResize();
@@ -598,7 +603,7 @@ class Game {
     this.debris = [];
     this.chaos = 0;
     this.playerAttackers = new Set();
-    this.maxAttackers = [2, 3, 4][+this.settings.diff];
+    this.maxAttackers = [3, 4, 6][+this.settings.diff];
     this.peaceT = 0;
     this.brawlStarted = false;
     this.endT = -1;
@@ -611,6 +616,9 @@ class Game {
     this.caPulse = 0;
     this.hud.cinema?.(false);
     this.hud.hideQTE?.();
+    this.hud.hurtAmt = 0;
+    this.hud.ghostHp = 100;
+    if (this.hud.vignette) this.hud.vignette.style.opacity = 0;
     const cp = document.getElementById('comboPop');
     if (cp) cp.style.opacity = '0';
     if (this.player) {
@@ -652,6 +660,11 @@ class Game {
     addDust(this.world, def.dust, this.settings.gfx === 'hoch' ? 600 : 250);
     seed(3);
     for (const s of specs) this.npcs.push(new NPC(this, s));
+    for (const n of this.npcs) {
+      n.maxHp = Math.round(n.maxHp * (this.npcHpScale || 1));
+      n.hp = n.maxHp;
+      n.skill = Math.min(0.95, (n.skill || 0.3) + [0, 0.12, 0.25][+this.settings.diff]);
+    }
     seed(4);
     this.spawnComedyProps();
     seed(5);
@@ -768,6 +781,7 @@ class Game {
     if (atk === target) return null;
     const pre = funPreHit(this, target, info);
     if (pre) return pre;
+    const team = teamMove(window.game || this, target, info);
     const res = target.receiveHit(info);
     if (!res || res.ignored) return res;
     // big hits knock them right out of your grip
@@ -780,6 +794,8 @@ class Game {
     const strong = info.dmg >= 20 || info.heavy;
     target.squashHit?.(clamp(info.dmg / 24, 0.3, 1));
     funOnHit(this, target, info, res);
+    if (atk?.isPlayer && target !== atk && !target.isPlayer) gainSpecial(atk, info.dmg >= 20 ? 5 : 3);
+    if (team) teamMoveFx(window.game || this, target, team, point);
     fun2OnHit(this, target, info, res);
     // floating damage numbers for your hits
     if (atk?.isPlayer && info.dmg >= 1) {
@@ -970,6 +986,7 @@ class Game {
       if (env && !(byPlayer && !info.thrown)) this.ach.unlock('rache');
       if (npc.raged) this.ach.unlock('boss_rage');
     }
+    if (atk?.isPlayer) gainSpecial(atk, npc.boss ? 30 : 12);
     if (atk && atk === this.remote) {
       this.stats.kos2 = (this.stats.kos2 || 0) + 1;
       atk.rage = Math.min(100, atk.rage + 12);
@@ -1140,6 +1157,7 @@ class Game {
     updateFlyingHats(this);
     funUpdate(this, dt);
     fun2Update(this, dt);
+    updateSpecials(this, dt);
     this.comedy.update(dt);
     this.cineT = (this.cineT || 0) - dt;
     // combat aura when momentum (rausch bar) is full or rausch is active
@@ -1174,9 +1192,13 @@ class Game {
       const gt = !p.held && !p.grab && !st && grabTarget(p);
       const can = p.grab && nearCannon(p);
       const bst = p.grab?.koed && !can && bossStuffTarget(p);
-      const hs = p.grab && !can && !bst && hangSpot(p);
+      const dsp = p.grab && !can && !bst && doorSpot(p);
+      const cdn = !p.held && !p.grab && clampedDoorNear(p);
+      const hs = p.grab && !can && !bst && !dsp && hangSpot(p);
       const ts = p.grab && !can && !bst && !hs && tableSpot(p);
       const br = !p.held && !p.grab && bracesTarget(p);
+      if (cdn) return (`<b>[B]</b> TÜR ZUKNALLEN! (${cdn.clamp.hits}/4)`);
+      if (dsp) return (`<b>[B]</b> ${p.grab.name}s Kopf in die Tür klemmen · <b>[RMB]</b> Werfen`);
       if (hs) return (`<b>[B]</b> ${p.grab.name} an ${hs.chand ? 'den Kronleuchter' : 'die Lampe'} hängen · <b>[RMB]</b> Werfen`);
       else if (ts) return (`<b>[B]</b> ${p.grab.name} kopfüber in den Tisch rammen · <b>[RMB]</b> Werfen`);
       else if (br) return (`<b>[B]</b> Hosenträger schnalzen lassen · ${br.name}`);

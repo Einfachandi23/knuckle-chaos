@@ -18,6 +18,8 @@ import { createAvatar, updateAvatar, removeAvatar } from './avatar.js';
 import { box } from './util.js';
 import { openLobbyGame, watchLobby, joinLobbyGame } from './lobby.js';
 import { NPC } from './npc.js';
+import { highFiveCheck } from './team.js';
+import { updateSpecialHud } from './special.js';
 
 export const NET = { role: null, ws: null, link: null, lobby: null, joinReq: null, watcher: null, peer: false, status: '', ips: [], port: 27015, snapT: 0, inT: 0, pressQ: new Set(), events: [], last: null, gotSnap: false };
 const POSE_KEYS = Object.keys(basePose());
@@ -280,6 +282,8 @@ function onHostMsg(game, m) {
       if (game.remote) dropRemote(game);
     }
   } else if (m.t === 'in') onRemoteInput(game, m);
+  else if (m.t === 'ping') send({ t: 'pong', ts: m.ts });
+  else if (m.t === 'pong') NET.ping = Math.round(performance.now() - m.ts);
   else if (m.t === 'hello') {
     if (m.name) NET.partner = String(m.name).slice(0, 18);
     if (game.remote) game.remote.name = NET.partner;
@@ -401,6 +405,7 @@ export function netHostUpdate(game, dt) {
     } finally {
       Audio.defaultPos = null;
     }
+    highFiveCheck(game, game.player, r, game.input.pressed('KeyH'), r.netInput.pressed('KeyH'));
     r.netInput.endFrame();
     r.prompt = game.promptFor(r);
     const kd = Math.exp(-6 * dt);
@@ -464,14 +469,15 @@ function avatarState(p) {
     x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw, pitch: p.pitch,
     speed: Math.hypot(p.vel.x, p.vel.z), ground: p.onGround,
     act: a ? [a.type, a.t, a.dur] : null, koed: p.koed, holding: !!p.held, block: p.blocking,
+    hf: p.hfT && p.game && p.game.time - p.hfT < 1 ? 1 : 0,
   };
 }
 function packAvatar(p) {
   const a = p.action;
-  return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r3(p.yaw), r3(p.pitch), r2(Math.hypot(p.vel.x, p.vel.z)), p.onGround ? 1 : 0, a ? [a.type, r2(a.t), r2(a.dur)] : 0, p.koed ? 1 : 0, p.held ? 1 : 0, p.blocking ? 1 : 0, Math.round((p.hp / p.maxHp) * 100)];
+  return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r3(p.yaw), r3(p.pitch), r2(Math.hypot(p.vel.x, p.vel.z)), p.onGround ? 1 : 0, a ? [a.type, r2(a.t), r2(a.dur)] : 0, p.koed ? 1 : 0, p.held ? 1 : 0, p.blocking ? 1 : 0, Math.round((p.hp / p.maxHp) * 100), p.hfT && p.game.time - p.hfT < 1 ? 1 : 0];
 }
 function unpackAvatar(a) {
-  return { x: a[0], y: a[1], z: a[2], yaw: a[3], pitch: a[4], speed: a[5], ground: !!a[6], act: a[7] || null, koed: !!a[8], holding: !!a[9], block: !!a[10], hp: a[11] ?? 100 };
+  return { x: a[0], y: a[1], z: a[2], yaw: a[3], pitch: a[4], speed: a[5], ground: !!a[6], act: a[7] || null, koed: !!a[8], holding: !!a[9], block: !!a[10], hp: a[11] ?? 100, hf: !!a[12] };
 }
 
 const _m = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
@@ -526,6 +532,7 @@ function buildSnapshot(game) {
       lock: r.qte || r.stuffSeq || r.rodeo ? [r2(r.pos.x), r2(r.pos.y), r2(r.pos.z), r3(r.yaw), r3(r.pitch)] : 0,
       qte: r.qte && r.qte.phase === 'input' ? [r.qte.type, r.qte.keys, r.qte.idx, r2(1 - r.qte.keyT / r.qte.per), r.qte.spots[r.qte.idx] || [0, 0]] : 0,
       cine: r.qte || r.stuffSeq ? 1 : 0,
+      sp: Math.round(r.sp || 0),
       fx: [r2(r.trauma || 0), r2(r.fovKick || 0), r2(r.recoil?.L || 0), r2(r.recoil?.R || 0), r2(r.hurtTilt || 0)],
     };
   }
@@ -841,6 +848,11 @@ export function netNewSeed(game) {
 // ------------------------------------------------------------------ client side
 function onClientMsg(game, m) {
   if (m.t === 'chat') return showChat(game, NET.partner || 'Host', m.text, false);
+  if (m.t === 'ping') return send({ t: 'pong', ts: m.ts });
+  if (m.t === 'pong') {
+    NET.ping = Math.round(performance.now() - m.ts);
+    return;
+  }
   if (m.t === 'feed') return game.hud.feedMsg(m.html, m.cls || '');
   if (m.t === 'start') {
     if (m.host) NET.partner = String(m.host).slice(0, 18);
@@ -1026,6 +1038,7 @@ function applySnapshot(game, m) {
     if (!p.koed && s.koed) Audio.play('ko', null, 1);
     p.koed = !!s.koed;
     p.combo = s.combo;
+    p.sp = s.sp || 0;
     p.chargeKind = s.charge ? s.charge[0] : null;
     p.charge = s.charge ? s.charge[1] : -1;
     if (s.gloves && !p.gloves) p.setGloves(true);
@@ -1198,6 +1211,7 @@ export function netClientUpdate(game, dt) {
     partnerHud(NET.partner || 'Host', NET.p1.hp, NET.p1.koed);
   }
   animateProps(game, dt);
+  updateSpecialHud(p);
   game.particles.update(dt);
   game.world.update(game.time, dt);
   game.updateBubbles(dt);
@@ -1230,6 +1244,10 @@ export function myName() {
 export function netFeed(game, html, cls = '') {
   if (NET.role === 'host' && NET.peer) send({ t: 'feed', html, cls });
 }
+// round trip measurement every 2 seconds
+setInterval(() => {
+  if (NET.role && NET.peer) send({ t: 'ping', ts: performance.now() });
+}, 2000);
 function partnerHud(name, pct = 0, koed = false) {
   const el = $('partnerHud');
   if (!el) return;
@@ -1239,6 +1257,11 @@ function partnerHud(name, pct = 0, koed = false) {
   }
   el.style.display = 'block';
   el.querySelector('.pn').textContent = name + (koed ? '  ·  K.O.! (E halten zum Aufhelfen)' : '');
+  const pg = el.querySelector('.pp');
+  if (pg && NET.ping != null) {
+    pg.textContent = `${NET.ping} ms`;
+    pg.style.color = NET.ping < 80 ? '#7dff6a' : NET.ping < 160 ? '#ffd27a' : '#ff4f4f';
+  }
   const f = el.querySelector('.pf');
   f.style.width = Math.max(0, Math.min(100, pct)) + '%';
   f.style.background = koed ? '#666' : pct < 30 ? '#ff4f4f' : '#7ab8ff';

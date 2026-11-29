@@ -1,7 +1,7 @@
 {
   "name": "knuckle-chaos",
   "productName": "Knuckle Chaos",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "description": "Ego-Kneipenpruegler im Kloetzchen-Look",
   "main": "main.js",
   "author": "Knuckle Chaos",

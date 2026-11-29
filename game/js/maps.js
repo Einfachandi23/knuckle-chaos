@@ -1344,6 +1344,35 @@ function rugTexDraw(a, b, key) {
   t.anisotropy = 4;
   return (artCache[key] = t);
 }
+let _aoTex = null, _blotch = null;
+function aoGradTex() {
+  if (_aoTex) return _aoTex;
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 64, 0, 0);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 4, 64);
+  _aoTex = new THREE.CanvasTexture(c);
+  return _aoTex;
+}
+function blotchTex() {
+  if (_blotch) return _blotch;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,0.9)');
+  gr.addColorStop(0.6, 'rgba(255,255,255,0.35)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  _blotch = new THREE.CanvasTexture(c);
+  return _blotch;
+}
 const _geoCache = {};
 function bgeo(w, h, d) {
   const k = w.toFixed(2) + '|' + h + '|' + d;
@@ -1437,6 +1466,36 @@ export function decorateLevel(world, id) {
       }
     }
   }
+  // depth: soft dark gradients where walls meet floor and ceiling, plus some grime on the floor
+  const grad = aoGradTex();
+  const aoM = new THREE.MeshBasicMaterial({ map: grad, transparent: true, depthWrite: false, color: 0x000000, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -1 });
+  for (const [x0, z0, x1, z1, nx, nz] of sides) {
+    const len = Math.hypot(x1 - x0, z1 - z0), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const ry = nx ? (nx > 0 ? Math.PI / 2 : -Math.PI / 2) : nz > 0 ? 0 : Math.PI;
+    const wallAO = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.9), aoM);
+    wallAO.position.set(cx + nx * 0.02, 0.45, cz + nz * 0.02);
+    wallAO.rotation.y = ry;
+    world.addMesh(wallAO);
+    const floorAO = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.1), aoM);
+    floorAO.rotation.set(-Math.PI / 2, 0, ry);
+    floorAO.position.set(cx + nx * 0.55, 0.015, cz + nz * 0.55);
+    // gradient must run away from the wall
+    floorAO.rotation.order = 'YXZ';
+    floorAO.rotation.set(-Math.PI / 2, ry + Math.PI, 0);
+    world.addMesh(floorAO);
+    const ceilAO = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.7), aoM);
+    ceilAO.position.set(cx + nx * 0.02, h - 0.35, cz + nz * 0.02);
+    ceilAO.rotation.set(0, ry, Math.PI);
+    world.addMesh(ceilAO);
+  }
+  const grime = new THREE.MeshBasicMaterial({ map: blotchTex(), transparent: true, depthWrite: false, color: 0x1a0f05, opacity: 0.32 });
+  for (let k = 0; k < 14; k++) {
+    const x = rand(b.minX + 1, b.maxX - 1), z = rand(b.minZ + 1, b.maxZ - 1), s = rand(0.6, 1.8);
+    const gm = new THREE.Mesh(new THREE.PlaneGeometry(s, s * rand(0.6, 1)), grime);
+    gm.rotation.set(-Math.PI / 2, 0, rand(0, 6.28));
+    gm.position.set(x, 0.012 + k * 0.0004, z);
+    world.addMesh(gm);
+  }
   // breakable glass dividers in open spots
   for (let k = 0, placed = 0; k < 120 && placed < (D.glass ?? 2); k++) {
     const len = rand(2, 2.8), rotY = chance(0.5) ? 0 : Math.PI / 2;
@@ -1508,6 +1567,19 @@ function doorLeaf(len) {
     slat.rotation.x = 0.35;
     g.add(slat);
   }
+  // wavy saloon crest, iron hinges and a brass knob
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(len * 0.7, 0.12, 0.05), m);
+  crest.position.set(len * 0.42, 0.7, 0);
+  crest.rotation.z = -0.12;
+  const iron = mat('#2a2a2e', { metal: 0.7, rough: 0.4 });
+  for (const y of [0.45, -0.45]) {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.075), iron);
+    h.position.set(0.08, y, 0);
+    g.add(h);
+  }
+  const knob = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.1), mat('#d4a017', { metal: 0.8, rough: 0.3, emissive: '#3a2a00', ei: 0.4 }));
+  knob.position.set(len - 0.12, 0.02, 0);
+  g.add(crest, knob);
   g.traverse((o) => o.isMesh && (o.castShadow = o.receiveShadow = true));
   return g;
 }
@@ -1645,6 +1717,12 @@ export function updateProps(game, dt) {
   // saloon doors
   for (const d of P.doors) {
     if (d.broken) continue;
+    if (d.clamp) {
+      // a head is stuck between the leaves: fun2 drives the angle
+      d.L.rotation.y = d.baseL + d.o;
+      d.R.rotation.y = d.baseR - d.o;
+      continue;
+    }
     let target = 0;
     for (const n of chars) {
       if (!n || !n.pos) continue;
@@ -1667,9 +1745,16 @@ export function updateProps(game, dt) {
       d.v = (d.o - before) / Math.max(dt, 1e-4);
       if (Math.abs(before) < 0.15 && Math.abs(d.o) >= 0.15) Audio.play('wood', d.center, 0.35);
     } else {
-      d.v += (-38 * d.o - 2.2 * d.v) * dt;
+      const prevO = d.o;
+      d.v += (-38 * d.o - 2.4 * d.v) * dt;
       d.o += d.v * dt;
+      // the leaves clack against each other when they swing through the middle fast
+      if (Math.sign(prevO) !== Math.sign(d.o) && Math.abs(d.v) > 3.5) Audio.play('wood', d.center, Math.min(1.4, Math.abs(d.v) / 8));
     }
+    if (Math.abs(d.o) > 0.25 && !d.creaked) {
+      d.creaked = true;
+      Audio.play('squeak', d.center, 0.35);
+    } else if (Math.abs(d.o) < 0.05) d.creaked = false;
     d.L.rotation.y = d.baseL + d.o;
     d.R.rotation.y = d.baseR - d.o;
   }

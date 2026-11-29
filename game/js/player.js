@@ -7,7 +7,8 @@ import { grabTarget, grab, releaseGrab } from './grab.js';
 import { hatTarget, putHatOn, wearHat, loseHat } from './hats.js';
 import { kickBarrels, karaoke, endRodeo, nearCannon, loadCannon } from './fun.js';
 import { bossStuffTarget, stuffBody } from './stuff.js';
-import { tapBarrel, playerBurp, hangSpot, hangUp, tableSpot, slamIntoTable, bracesTarget, snapBraces } from './fun2.js';
+import { tapBarrel, playerBurp, hangSpot, hangUp, tableSpot, slamIntoTable, bracesTarget, snapBraces, doorSpot, clampInDoor, clampedDoorNear, slamDoor } from './fun2.js';
+import { useSpecial } from './special.js';
 
 const V = () => new THREE.Vector3();
 
@@ -593,6 +594,8 @@ export class Player {
         if (can) return loadCannon(this, can);
         const bt = this.grab.koed && bossStuffTarget(this);
         if (bt) return stuffBody(this, bt.npc, bt.where);
+        const ds = doorSpot(this);
+        if (ds) return clampInDoor(this, ds);
         const hs = hangSpot(this);
         if (hs) return hangUp(this, hs);
         const ts = tableSpot(this);
@@ -660,6 +663,12 @@ export class Player {
       const it = g.items.findPickup(this.eyePos(), this.forward3());
       if (it) this.equip(it);
       else if (this.held) this.dropHeld(false);
+    } else if (input.pressed('Digit1')) {
+      useSpecial(this, 'shock');
+    } else if (input.pressed('Digit2')) {
+      useSpecial(this, 'taser');
+    } else if (input.pressed('KeyB') && !this.held && !this.grab && clampedDoorNear(this)) {
+      slamDoor(this, clampedDoorNear(this));
     } else if (input.pressed('KeyB') && !this.held && !this.grab) {
       const bt = bracesTarget(this);
       if (bt) snapBraces(this, bt);
@@ -1137,7 +1146,8 @@ export class Player {
     this.staminaUse -= dt;
     if (this.staminaUse <= 0) this.stamina = Math.min(100, this.stamina + 30 * dt);
     // slow health regen when out of combat
-    if (this.lastHurt > 5 && this.hp < 90 && !this.koed) this.hp = Math.min(90, this.hp + 3.5 * dt);
+    const cap = this.game.regenCap ?? 90;
+    if (this.lastHurt > 5 && this.hp < cap && !this.koed) this.hp = Math.min(cap, this.hp + 3.5 * dt);
 
     // actions (the co-op client only mirrors what the host decides)
     if (this.action && this.net === 'puppet') {

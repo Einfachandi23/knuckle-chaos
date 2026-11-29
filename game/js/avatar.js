@@ -81,6 +81,12 @@ export function updateAvatar(av, st, dt, snap = true) {
       p.rsx = -1.2;
       p.rex = -0.6;
     }
+    if (st.hf) {
+      // hand up for a high five
+      p.rsx = -2.95;
+      p.rex = -0.15;
+      p.rsz = 0.25;
+    }
     if (st.block) {
       p.lsx = p.rsx = -2.2;
       p.lex = p.rex = -2.2;
