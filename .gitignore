@@ -1,0 +1,10 @@
+# build output and tools (EXEs go to GitHub Releases, not into the repo)
+*.exe
+desktop/node_modules/
+desktop/dist/
+tools/
+game/artifact.html
+# raw music sources (copies live in game/audio)
+/Bar Schlägerei*.mp3
+.claude/
+desktop/game/

@@ -1,0 +1,25 @@
+{
+  "name": "knuckle-chaos",
+  "productName": "Knuckle Chaos",
+  "version": "1.22.0",
+  "description": "Ego-Kneipenpruegler im Kloetzchen-Look",
+  "main": "main.js",
+  "author": "Knuckle Chaos",
+  "scripts": {
+    "sync": "node sync.js",
+    "start": "node sync.js && electron .",
+    "dist": "node sync.js && electron-builder --win portable --x64"
+  },
+  "build": {
+    "appId": "de.knucklechaos.game",
+    "productName": "Knuckle Chaos",
+    "files": ["main.js", "relay.js", "preload.js", "updater.js", "update.json", "game/**/*"],
+    "directories": { "output": "dist" },
+    "win": { "target": "portable", "icon": "icon.png" },
+    "portable": { "artifactName": "KnuckleChaos.exe" }
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  }
+}
