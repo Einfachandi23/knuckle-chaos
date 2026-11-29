@@ -13,7 +13,7 @@ import { RoomEnvironment } from '../vendor/jsm/environments/RoomEnvironment.js';
 import { World } from './world.js';
 import { Comedy, SILLY_FINISH, SMALL_SILLY } from './comedy.js';
 import { Achievements, ACHIEVEMENTS } from './achievements.js';
-import { STYLE } from './util.js';
+import { STYLE, MAT_ARGS, setStyle, mat as mkMat } from './util.js';
 import { Particles } from './particles.js';
 import { ItemManager } from './items.js';
 import { NPC } from './npc.js';
@@ -178,6 +178,41 @@ class Game {
   }
 
   // ---------------- menus ----------------
+  // swap every material to the newly chosen look without reloading anything
+  applyGraphicsStyle() {
+    setStyle(this.settings.style);
+    const swap = (root) =>
+      root?.traverse((o) => {
+        if (!o.isMesh || Array.isArray(o.material)) return;
+        const a = MAT_ARGS.get(o.material);
+        if (!a) return;
+        let m = mkMat(a[0], a[1]);
+        if (o.userData.ownMat) {
+          // parts that flash on hits keep a private copy
+          const c = m.clone();
+          MAT_ARGS.set(c, a);
+          m = c;
+        }
+        o.material = m;
+      });
+    swap(this.scene);
+    swap(this.vmScene);
+    for (const it of this.items?.list || []) swap(it.obj);
+    this.renderer.toneMappingExposure = STYLE.voxel ? 1.22 : STYLE.simple ? 1.3 : 1.35;
+    this.renderer.shadowMap.type = STYLE.voxel ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.scene?.traverse((o) => {
+      if (!o.isDirectionalLight) return;
+      if (o.userData.baseI === undefined) o.userData.baseI = STYLE.voxel ? o.intensity / 1.25 : o.intensity;
+      o.intensity = o.userData.baseI * (STYLE.voxel ? 1.25 : 1);
+      o.shadow.radius = STYLE.voxel ? 1 : 3;
+      if (o.shadow.map) {
+        o.shadow.map.dispose();
+        o.shadow.map = null;
+      }
+    });
+    this.renderer.shadowMap.needsUpdate = true;
+    this.hud.toast?.('Grafikstil: ' + ({ voxel: 'Voxel', simple: 'Simpel', real: 'Realistisch' }[this.settings.style] || this.settings.style));
+  }
   showScreen(id) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('show', s.id === id));
   }
@@ -290,7 +325,7 @@ class Game {
           const changedStyle = seg.dataset.set === 'style' && this.settings.style !== b.dataset.v;
           this.settings[seg.dataset.set] = b.dataset.v;
           this.saveSettings();
-          if (changedStyle) setTimeout(() => location.reload(), 150);
+          if (changedStyle) this.applyGraphicsStyle(); // live, the level keeps running
           this.syncSettingsUI();
         };
       });
@@ -382,6 +417,9 @@ class Game {
   }
   toMenu() {
     netOnMenu(this);
+    Audio.cutEffects();
+    this.hud.cinema?.(false);
+    this.hud.hideQTE?.();
     this.state = 'menu';
     if (document.pointerLockElement) document.exitPointerLock();
     this.hud.show(false);
@@ -394,6 +432,7 @@ class Game {
   // ---------------- level loading ----------------
   startMap(i) {
     Audio.init();
+    Audio.cutEffects();
     netNewSeed(this);
     this.buildLevel(i);
     const def = this.mapDef;
@@ -565,6 +604,21 @@ class Game {
     this.endT = -1;
     this.stats = { time: 0, kos: 0, smashed: 0, maxCombo: 0, dmg: 0, thrown: 0, hurt: 0 };
     this.comedy.reset();
+    // nothing from the previous round may leak into this one
+    this.timeScale = 1;
+    this.slowT = 0;
+    this.hitstop = 0;
+    this.caPulse = 0;
+    this.hud.cinema?.(false);
+    this.hud.hideQTE?.();
+    const cp = document.getElementById('comboPop');
+    if (cp) cp.style.opacity = '0';
+    if (this.player) {
+      this.player.stuffSeq = null;
+      this.player.grab = null;
+      this.player.rodeo = null;
+      this.player.qte = null;
+    }
     this.xrayT = 0;
     this.aura = false;
     this.cineT = 0;
@@ -594,6 +648,7 @@ class Game {
     seed(2);
     decorateLevel(this.world, def.id);
     this.world.buildNav();
+    this.mergedStatic = this.world.mergeStatic();
     addDust(this.world, def.dust, this.settings.gfx === 'hoch' ? 600 : 250);
     seed(3);
     for (const s of specs) this.npcs.push(new NPC(this, s));
@@ -1322,17 +1377,36 @@ class Game {
       const pr = this.renderer.getPixelRatio();
       this.composer.setPixelRatio(pr);
       this.composer.setSize(innerWidth, innerHeight);
-      this.aoPass.setSize(innerWidth * pr, innerHeight * pr);
+      this.aoPass.setSize(innerWidth * pr * 0.5, innerHeight * pr * 0.5); // AO at half resolution is plenty
       this.inkPass.uniforms.res.value.set(innerWidth * pr, innerHeight * pr);
       this.gradePass.uniforms.res.value.set(innerWidth * pr, innerHeight * pr);
       this.fxaaPass.material.uniforms.resolution.value.set(1 / Math.max(1, innerWidth * pr), 1 / Math.max(1, innerHeight * pr));
     }
   }
 
+  // keeps the frame rate smooth: drops the render resolution a bit when frames get slow
+  adaptQuality(raw) {
+    const A = this.adapt || (this.adapt = { acc: 0, n: 0, scale: 1, base: this.renderer.getPixelRatio() });
+    A.acc += raw;
+    A.n++;
+    if (A.acc < 1.5) return;
+    const avg = (A.acc / A.n) * 1000;
+    A.acc = 0;
+    A.n = 0;
+    let s = A.scale;
+    if (avg > 22 && s > 0.6) s = Math.max(0.6, s - 0.1);
+    else if (avg < 13 && s < 1) s = Math.min(1, s + 0.05);
+    if (s !== A.scale) {
+      A.scale = s;
+      this.renderer.setPixelRatio(A.base * s);
+      this.onResize();
+    }
+  }
   loop() {
     requestAnimationFrame(() => this.loop());
     const raw = Math.min(this.clock.getDelta(), 0.05);
     this.rawDt = raw;
+    if (this.state === 'play') this.adaptQuality(raw);
     if (!this.scene) {
       this.input.endFrame();
       return;

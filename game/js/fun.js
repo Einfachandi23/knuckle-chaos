@@ -642,7 +642,8 @@ export function funOnHit(g, target, info, res) {
   // domino slaps
   if (info.slap && atk?.isPlayer && !info.chain && (atk.slapCombo >= 3 || chance(0.25))) chainSlap(g, target, info.dir || atk.forward3(), atk, 1, new Set([target]));
   // inflated victims go off like balloons
-  if ((target.inflate || 0) > 0.22 && !target.balloonT && !target.koed && !target.override) balloon(g, target);
+  // (only the players' own hits; NPC brawls must not launch balloons or hand out points)
+  if (atk?.isPlayer && (target.inflate || 0) > 0.22 && !target.balloonT && !target.koed && !target.override) balloon(g, target);
   // heavy blows flatten
-  else if (info.item?.def.heavy && info.dmg >= 24 && !target.koed && !target.override) flatten(g, target, 2.6);
+  else if (atk?.isPlayer && info.item?.def.heavy && info.dmg >= 24 && !target.koed && !target.override) flatten(g, target, 2.6);
 }

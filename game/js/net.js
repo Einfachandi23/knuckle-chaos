@@ -594,7 +594,7 @@ function applyProps(game, pr) {
       const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 1), new THREE.MeshStandardMaterial({ color: 0xdddddd, metalness: 1, roughness: 0.15, flatShading: true, emissive: 0x222222 }));
       grp.add(ball);
       const lights = [0xff3b6b, 0x3bd1ff, 0x7dff3b, 0xffd23b].map((c) => {
-        const l = new THREE.PointLight(c, 6, 9, 1.6);
+        const l = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshBasicMaterial({ color: c }));
         grp.add(l);
         return l;
       });

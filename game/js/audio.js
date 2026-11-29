@@ -161,6 +161,26 @@ class AudioSys {
     this.bassF.gain.setTargetAtTime(db, this.ctx.currentTime, 0.2);
   }
   // comic silence: music and murmur drop away for a moment
+  // new round: cut every effect still ringing from the last one (crowd roars, karaoke, burps...)
+  cutEffects() {
+    if (!this.ctx) return;
+    const old = this.sfx, t = this.ctx.currentTime;
+    old.gain.cancelScheduledValues(t);
+    old.gain.setTargetAtTime(0, t, 0.02);
+    setTimeout(() => {
+      try {
+        old.disconnect();
+      } catch {}
+    }, 250);
+    this.sfx = this.ctx.createGain();
+    this.sfx.gain.value = this.sfxVol;
+    this.sfx.connect(this.master);
+    try {
+      this.ambGain.disconnect();
+    } catch {}
+    this.ambGain.connect(this.sfx);
+    this.music.gain.cancelScheduledValues(t); // a finisher may have ducked the music
+  }
   duck(sec = 1.2) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

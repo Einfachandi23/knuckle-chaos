@@ -4,6 +4,25 @@ import { rand, pick, box, STYLE } from './util.js';
 const MAX = 2500;
 const MAX_DECALS = 350;
 
+const TEXT_CACHE = new Map();
+function makeTextTex(str, color) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.font = '900 72px Impact, "Arial Black", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineWidth = 12;
+  g.strokeStyle = '#111';
+  g.strokeText(str, 128, 64);
+  g.fillStyle = color;
+  g.fillText(str, 128, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class Particles {
   constructor(scene, world) {
     this.world = world;
@@ -152,6 +171,32 @@ export class Particles {
   }
   // comic onomatopoeia
   text(pos, str, color = '#ffe14a', scale = 1) {
+    const key = str + '|' + color;
+    let tex = TEXT_CACHE.get(key);
+    if (tex) {
+      TEXT_CACHE.delete(key);
+      TEXT_CACHE.set(key, tex); // most recently used goes to the end
+    } else {
+      tex = makeTextTex(str, color);
+      TEXT_CACHE.set(key, tex);
+      if (TEXT_CACHE.size > 96) {
+        const [oldKey, old] = TEXT_CACHE.entries().next().value;
+        TEXT_CACHE.delete(oldKey);
+        old.userData.evicted = true;
+        if (!old.userData.users) old.dispose();
+      }
+    }
+    tex.userData.users = (tex.userData.users || 0) + 1;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    sp.renderOrder = 999;
+    sp.position.copy(pos);
+    sp.scale.set(0.9 * scale, 0.45 * scale, 1);
+    sp.material.rotation = rand(-0.3, 0.3);
+    sp.layers.set(1); // FX layer: invisible to the ambient-occlusion pass
+    this.scene.add(sp);
+    this.texts.push({ sprite: sp, life: 0.7, max: 0.7, s: scale, cached: true });
+  }
+  textOld(pos, str, color = '#ffe14a', scale = 1) {
     const c = document.createElement('canvas');
     c.width = 256;
     c.height = 128;
@@ -398,7 +443,11 @@ export class Particles {
       t.sprite.material.opacity = Math.min(1, t.life / 0.25);
       if (t.life <= 0) {
         this.scene.remove(t.sprite);
-        t.sprite.material.map.dispose();
+        const tx = t.sprite.material.map;
+        if (t.cached) {
+          tx.userData.users--;
+          if (tx.userData.evicted && tx.userData.users <= 0) tx.dispose();
+        } else tx.dispose();
         t.sprite.material.dispose();
         this.texts.splice(i, 1);
       }

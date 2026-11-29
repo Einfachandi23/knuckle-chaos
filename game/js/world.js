@@ -20,6 +20,7 @@ export class World {
     if (opts.rotY) m.rotation.y = opts.rotY;
     m.castShadow = opts.cast !== false;
     m.receiveShadow = opts.receive !== false;
+    if (!opts.dynamic) m.userData.static = true;
     this.group.add(m);
     if (opts.collide !== false) {
       let hw = w / 2, hd = d / 2;
@@ -27,6 +28,59 @@ export class World {
       this.colliders.push({ minX: x - hw, maxX: x + hw, minY: y, maxY: y + h, minZ: z - hd, maxZ: z + hd, nav: opts.nav !== false });
     }
     return m;
+  }
+  // fold all unmoving boxes that share a material into one mesh: far fewer draw calls
+  mergeStatic() {
+    const groups = new Map();
+    for (const m of this.group.children) {
+      if (!m.isMesh || !m.userData.static || !m.geometry?.index || Array.isArray(m.material)) continue;
+      const k = m.material.uuid + (m.castShadow ? 'c' : '') + (m.receiveShadow ? 'r' : '');
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(m);
+    }
+    let merged = 0;
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      let vCount = 0, iCount = 0;
+      for (const m of list) {
+        vCount += m.geometry.attributes.position.count;
+        iCount += m.geometry.index.count;
+      }
+      const pos = new Float32Array(vCount * 3), nor = new Float32Array(vCount * 3), uv = new Float32Array(vCount * 2);
+      const idx = vCount > 65535 ? new Uint32Array(iCount) : new Uint16Array(iCount);
+      const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+      let vo = 0, io = 0;
+      for (const m of list) {
+        m.updateMatrix();
+        nm.getNormalMatrix(m.matrix);
+        const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, I = g.index;
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(m.matrix);
+          pos.set([v.x, v.y, v.z], (vo + i) * 3);
+          v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
+          nor.set([v.x, v.y, v.z], (vo + i) * 3);
+          if (U) uv.set([U.getX(i), U.getY(i)], (vo + i) * 2);
+        }
+        for (let i = 0; i < I.count; i++) idx[io + i] = I.getX(i) + vo;
+        vo += P.count;
+        io += I.count;
+        this.group.remove(m);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      const mm = new THREE.Mesh(geo, list[0].material);
+      mm.castShadow = list[0].castShadow;
+      mm.receiveShadow = list[0].receiveShadow;
+      mm.matrixAutoUpdate = false;
+      this.group.add(mm);
+      merged += list.length;
+    }
+    return merged;
   }
   addMesh(obj) {
     this.group.add(obj);

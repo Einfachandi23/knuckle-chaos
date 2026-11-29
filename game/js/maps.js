@@ -887,7 +887,7 @@ const bucht = {
       W.addBox(x, 0, z, w, h, d, rock, { uv: 0.5 });
     // ---- lagoon (east) ----
     const water = mat('#ffffff', { map: Tex.water(), emissive: '#0a3a5a', ei: 0.35, rough: 0.15 });
-    const wm = W.addBox(17.5, -0.25, 0, 9, 0.3, 34, water, { collide: false, uv: 0.25, cast: false });
+    const wm = W.addBox(17.5, -0.25, 0, 9, 0.3, 34, water, { collide: false, uv: 0.25, cast: false, dynamic: true });
     W.animated.push((t) => {
       water.map.offset.set(t * 0.02, Math.sin(t * 0.3) * 0.05);
       wm.position.y = -0.12 + Math.sin(t * 0.8) * 0.03;

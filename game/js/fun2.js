@@ -116,8 +116,10 @@ function dropTray(g, w, dir) {
   Audio.play('glass', wp, 1.8);
   Audio.play('metal', wp, 1.2);
   g.particles.text(wp.clone().add(V(0, 1, 0)), pick(['TABLETT-CRASH!', 'SCHERBENREGEN!', 'DAS GEHT AUFS HAUS!']), '#f2c14e', 1.5);
-  g.comedy?.bonus('KELLNER-CRASH', 120, 12);
-  g.ach?.unlock('kellner');
+  if (w.lastHitBy?.isPlayer || w.grabbedBy) {
+    g.comedy?.bonus('KELLNER-CRASH', 120, 12);
+    g.ach?.unlock('kellner');
+  }
 }
 
 // ================= per frame =================
@@ -143,7 +145,8 @@ export function fun2Update(g, dt) {
   for (const n of g.npcs) {
     if (n.wetT > 0) {
       n.wetT -= dt;
-      if (!n.koed && n.onGround && !(n.downT > 0) && Math.hypot(n.vel.x, n.vel.z) > 2.2 && Math.random() < dt * 0.8) g.comedy?.slip(n, {});
+      const nearP = [g.player, g.remote].some((q) => q && q.pos.distanceTo(n.pos) < 7);
+      if (nearP && !n.koed && n.onGround && !(n.downT > 0) && Math.hypot(n.vel.x, n.vel.z) > 3 && Math.random() < dt * 0.35) g.comedy?.slip(n, {});
       if (Math.random() < dt * 4) g.particles.spawn(n.pos.clone().add(V(0, rand(0.5, 1.6), 0)), { count: 1, color: 0xf2c14e, speed: 0.3, size: 0.03, life: 0.6 });
     }
   }
@@ -414,8 +417,8 @@ export function burp(g, who, chain, depth, power = 1) {
     const d = o.pos.distanceTo(who.pos);
     if (d > 2.4 * power) continue;
     const dir = o.pos.clone().sub(who.pos).setY(0).normalize();
-    o.vel.addScaledVector(dir, 3 * power);
-    o.knockT = Math.max(o.knockT, 0.25);
+    o.vel.addScaledVector(dir, (who.isPlayer ? 3 : 1.6) * power);
+    o.knockT = Math.max(o.knockT, who.isPlayer ? 0.25 : 0.12);
     o.staggerT = Math.max(o.staggerT, 0.4);
     if (who.isPlayer) {
       o.knockDown({ dir, knock: 2.5, attacker: who });
@@ -433,14 +436,16 @@ export function burp(g, who, chain, depth, power = 1) {
     if (chain.has(o) || o.koed || o.override || o.eaten || o.pos.distanceTo(who.pos) > 5.5) continue;
     if (!chance(0.7)) continue;
     chain.add(o);
-    setTimeout(() => g.state === 'play' && !o.koed && burp(g, o, chain, depth + 1), 380 + Math.random() * 200);
+    setTimeout(() => g.state === 'play' && !o.koed && burp(g, o, chain, depth + 1), 380 + Math.random() * 200); // same Set keeps byPlayer
     break;
   }
-  if (depth > 0 && depth % 2 === 0) g.comedy?.bonus('RÜLPS-KETTE', 30 * depth, 3);
+  if (depth > 0 && depth % 2 === 0 && chain.byPlayer) g.comedy?.bonus('RÜLPS-KETTE', 30 * depth, 3);
 }
 export function playerBurp(player) {
   const g = player.game;
-  burp(g, player, new Set(), 0, 1.25);
+  const chain = new Set();
+  chain.byPlayer = true;
+  burp(g, player, chain, 0, 1.25);
   g.comedy?.bonus('KAMPFRÜLPSER', 60, 6);
 }
 
@@ -706,8 +711,9 @@ function startDisco(g) {
   grp.position.set(cx, cy, cz);
   const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 1), new THREE.MeshStandardMaterial({ color: 0xdddddd, metalness: 1, roughness: 0.15, flatShading: true, emissive: 0x222222 }));
   grp.add(ball);
-  const lights = [0xff3b6b, 0x3bd1ff, 0x7dff3b, 0xffd23b].map((c, i) => {
-    const l = new THREE.PointLight(c, 6, 9, 1.6);
+  // glowing coloured spots instead of real lights (new lights would make every shader recompile)
+  const lights = [0xff3b6b, 0x3bd1ff, 0x7dff3b, 0xffd23b].map((c) => {
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshBasicMaterial({ color: c }));
     grp.add(l);
     return l;
   });
@@ -838,8 +844,8 @@ export function fun2OnHit(g, target, info, res) {
     const hp = target.headPos;
     g.particles.spawn(hp, { count: 2 + Math.floor(Math.random() * 3), color: 0xfffff4, speed: 3, up: 3, size: 0.04, life: 2.2, bounce: 0.5, gravity: 9 });
   }
-  if (atk?.isPlayer) {
-    // big bouncing combo counter
+  if (atk && atk === (window.game?.player || g.player)) {
+    // big bouncing combo counter (only for the player sitting at this screen)
     const c = atk.combo || 0;
     const cp = document.getElementById('comboPop');
     if (cp && c >= 3) {

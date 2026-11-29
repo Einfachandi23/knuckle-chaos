@@ -169,9 +169,12 @@ export class Comedy {
       trap.onGround = false;
       trap.vel.set(-dir.x * 3 + rand(-1, 1), 2.5, -dir.z * 3 + rand(-1, 1));
     }
-    g.ach.unlock('fallobst');
-    g.crowdMoment?.(pick(['10!', 'HAHA', '9,9']));
-    this.bonus('AUSRUTSCHER', 60, 8);
+    // points only for slips that happen near a player
+    if ([g.player, g.remote].some((q) => q && q.pos.distanceTo(n.pos) < 8)) {
+      g.ach.unlock('fallobst');
+      g.crowdMoment?.(pick(['10!', 'HAHA', '9,9']));
+      this.bonus('AUSRUTSCHER', 60, 8);
+    }
     if (n.hp <= 0) n.knockOut({ dir, knock: 1, attacker: n.lastHitBy || g.player, slip: true });
   }
 

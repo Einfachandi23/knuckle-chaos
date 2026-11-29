@@ -362,6 +362,17 @@ function toonGradient() {
 }
 
 const matCache = new Map();
+// remembers how each material was made, so the graphics style can be swapped live
+export const MAT_ARGS = new WeakMap();
+export function linkMat(from, to) {
+  const a = MAT_ARGS.get(from);
+  if (a) MAT_ARGS.set(to, a);
+  return to;
+}
+export function setStyle(name) {
+  STYLE.simple = name !== 'real';
+  STYLE.voxel = name === 'voxel';
+}
 export function mat(color, opts = {}) {
   const key = (STYLE.voxel ? 'v|' : STYLE.simple ? 's|' : 'r|') + color + JSON.stringify(opts, (k, v) => (v && v.isTexture ? v.uuid : v));
   if (matCache.has(key)) return matCache.get(key);
@@ -403,6 +414,7 @@ export function mat(color, opts = {}) {
     params.metalness = opts.metal ?? 0;
     m = new THREE.MeshStandardMaterial(params);
   }
+  MAT_ARGS.set(m, [color, opts]);
   matCache.set(key, m);
   return m;
 }

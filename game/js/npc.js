@@ -1,7 +1,7 @@
 // NPC brain + body: idle activities, brawling AI, KO ragdoll-lite
 import * as THREE from 'three';
 import { buildCharacter, applyPose, resetPose } from './character.js';
-import { rand, pick, chance, clamp, angleDiff, dampAngle, box } from './util.js';
+import { rand, pick, chance, clamp, angleDiff, dampAngle, box, linkMat } from './util.js';
 import { Audio } from './audio.js';
 import { ITEM_DEFS } from './items.js';
 import { poseStuffAnim, applyCripple } from './stuff.js';
@@ -90,6 +90,19 @@ export class NPC {
     this.spec = spec;
     this.name = spec.name || pick(spec.look?.alien ? ALIEN_NAMES : spec.look?.robot ? ROBOT_NAMES : NAMES);
     this.c = buildCharacter(spec.look || {});
+    // performance: only the big body blocks cast shadows; tiny details get hidden when far away
+    this.details = []; // [mesh, size]
+    this.c.root.traverse((o) => {
+      if (!o.isMesh) return;
+      const p = o.geometry?.parameters;
+      const big = p ? Math.max(p.width || 0, p.height || 0, p.depth || 0) : 0;
+      if (big < 0.2) o.castShadow = false;
+      // the face stays readable a bit longer: eyes, mouth and brows only vanish when really far
+      const face = this.c.eyes.includes(o) || o === this.c.mouth || this.c.brows.includes(o);
+      if (big > 0 && big < 0.2) this.details.push([o, face ? 0.15 : big]);
+    });
+    this.lodT = Math.random() * 0.5;
+    this.lodLevel = 0;
     this.scale = spec.look?.scale ?? 1;
     this.radius = 0.3 * this.scale;
     this.height = 1.85 * this.scale;
@@ -575,7 +588,7 @@ export class NPC {
     // squash-pop + flash the hit part
     best.userData.pop = 1;
     if (!best.userData.ownMat) {
-      best.material = best.material.clone();
+      best.material = linkMat(best.material, best.material.clone());
       best.userData.ownMat = true;
     }
     this.popping.add(best);
@@ -1261,7 +1274,21 @@ export class NPC {
     if (this.fat) bx *= 1 + this.fat;
     this.c.body.scale.set(bx * (1 + 0.2 * v), by * (1 - 0.18 * v), bx * (1 + 0.2 * v));
   }
+  updateLOD(dt) {
+    this.lodT -= dt;
+    if (this.lodT > 0) return;
+    this.lodT = 0.4;
+    const cam = this.game.camera;
+    if (!cam) return;
+    const d2 = cam.position.distanceToSquared(this.pos);
+    const level = d2 > 16 * 16 ? 2 : d2 > 8 * 8 ? 1 : 0;
+    if (level === this.lodLevel) return;
+    this.lodLevel = level;
+    const limit = level === 2 ? 0.2 : level === 1 ? 0.1 : 0;
+    for (const [o, size] of this.details) o.visible = size >= limit;
+  }
   update(dt) {
+    this.updateLOD(this.game.rawDt || dt);
     this.updateSquash();
     if (this.override && this.override(dt)) return;
     this.qteCD = (this.qteCD || 0) - dt;
