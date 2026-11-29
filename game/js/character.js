@@ -1,6 +1,6 @@
 // Voxel humanoid builder + pose-based procedural animation
 import * as THREE from 'three';
-import { box, mat, Tex, damp, pick } from './util.js';
+import { box, mat, Tex, damp, pick, STYLE } from './util.js';
 
 const G = () => new THREE.Group();
 
@@ -365,6 +365,7 @@ export function basePose() {
 
 const KEYS = Object.keys(basePose());
 export function applyPose(c, dt, rate = 14) {
+  if (STYLE.voxel) rate *= 1.7; // snappier, puppet-like motion
   const p = c.pose, q = c.cur;
   for (const k of KEYS) q[k] = damp(q[k], p[k], rate, dt);
   c.body.rotation.set(q.bx, 0, q.bz);

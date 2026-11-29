@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rand, pick, box } from './util.js';
+import { rand, pick, box, STYLE } from './util.js';
 
 const MAX = 2500;
 const MAX_DECALS = 350;
@@ -79,6 +79,7 @@ export class Particles {
   }
   // gore-aware hit spray
   blood(pos, dir, amount = 1) {
+    if (STYLE.voxel) amount *= 1.6; // cartoon-sized cube gore
     if (this.gore === 'aus') {
       this.spawn(pos, { count: Math.round(5 * amount), color: 0xffffff, speed: 2, size: 0.04, life: 0.4, glow: true, gravity: 2 });
       return;

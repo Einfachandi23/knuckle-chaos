@@ -307,10 +307,50 @@ export function boxGeo(w, h, d, uvScale = 0) {
 
 // visual style: 'comic' (cel shading + ink) or 'real' (PBR); read once at startup
 // 'simple' = flat bright blocks, 'real' = PBR; comic mode was replaced by simple
-export const STYLE = { comic: false, simple: true };
+export const STYLE = { comic: false, simple: true, voxel: false };
 try {
-  STYLE.simple = (JSON.parse(localStorage.getItem('kk_settings') || '{}').style || 'simple') !== 'real';
+  const st = JSON.parse(localStorage.getItem('kk_settings') || '{}');
+  // the new voxel look gets tried once by everybody, after that the choice in the settings counts
+  if (!localStorage.getItem('kc_voxel_try')) {
+    st.style = 'voxel';
+    localStorage.setItem('kk_settings', JSON.stringify(st));
+    localStorage.setItem('kc_voxel_try', '1');
+  }
+  const style = st.style || 'voxel';
+  STYLE.simple = style !== 'real';
+  STYLE.voxel = style === 'voxel';
 } catch {}
+
+// voxel look: every surface reads as a grid of little cubes with crisp dark seams
+let _voxTex = null;
+function voxelTex() {
+  if (_voxTex) return _voxTex;
+  const N = 4, P = 16, S = N * P;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  let a = 1234567;
+  const rnd = () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const v = 232 + Math.floor(rnd() * 23);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(x * P, y * P, P, P);
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.fillRect(x * P, y * P, P, 1);
+      g.fillRect(x * P, y * P, 1, P);
+      g.fillStyle = 'rgba(0,0,0,0.28)';
+      g.fillRect(x * P, y * P + P - 1, P, 1);
+      g.fillRect(x * P + P - 1, y * P, 1, P);
+    }
+  _voxTex = new THREE.CanvasTexture(c);
+  _voxTex.magFilter = THREE.NearestFilter;
+  _voxTex.minFilter = THREE.NearestMipmapLinearFilter;
+  _voxTex.colorSpace = THREE.SRGBColorSpace;
+  _voxTex.wrapS = _voxTex.wrapT = THREE.RepeatWrapping;
+  _voxTex.anisotropy = 4;
+  return _voxTex;
+}
 let _toonGrad = null;
 function toonGradient() {
   if (_toonGrad) return _toonGrad;
@@ -323,9 +363,10 @@ function toonGradient() {
 
 const matCache = new Map();
 export function mat(color, opts = {}) {
-  const key = (STYLE.simple ? 's|' : 'r|') + color + JSON.stringify(opts, (k, v) => (v && v.isTexture ? v.uuid : v));
+  const key = (STYLE.voxel ? 'v|' : STYLE.simple ? 's|' : 'r|') + color + JSON.stringify(opts, (k, v) => (v && v.isTexture ? v.uuid : v));
   if (matCache.has(key)) return matCache.get(key);
-  const params = { color: new THREE.Color(color), map: opts.map === undefined ? Tex.grain() : opts.map };
+  const params = { color: new THREE.Color(color), map: opts.map === undefined ? (STYLE.voxel ? voxelTex() : Tex.grain()) : opts.map };
+  if (STYLE.voxel && !opts.basic) params.color.offsetHSL(0, 0.14, 0.02); // punchier colours
   if (opts.emissive) {
     params.emissive = new THREE.Color(opts.emissive);
     params.emissiveIntensity = opts.ei ?? 1;

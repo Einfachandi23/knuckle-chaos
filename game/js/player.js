@@ -409,7 +409,7 @@ export class Player {
 
   startQTE(n) {
     const g = this.game;
-    const letters = ['KeyQ', 'KeyE', 'KeyF', 'KeyR', 'KeyC', 'KeyV', 'KeyG', 'KeyT', 'KeyZ', 'KeyB'].sort(() => Math.random() - 0.5);
+    const letters = ['KeyQ', 'KeyE', 'KeyF', 'KeyR', 'KeyC', 'KeyV', 'KeyG', 'KeyH', 'KeyZ', 'KeyB'].sort(() => Math.random() - 0.5);
     const gore = g.particles.gore === 'blut';
     let types = gore ? ['herz', 'herz', 'arm', 'kopf'] : ['wumms'];
     if (n.severed?.head) types = types.filter((t) => t !== 'kopf');

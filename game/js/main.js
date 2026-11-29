@@ -95,7 +95,8 @@ class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = STYLE.simple ? 1.3 : 1.35;
+    this.renderer.toneMappingExposure = STYLE.voxel ? 1.22 : STYLE.simple ? 1.3 : 1.35;
+    if (STYLE.voxel) this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = false;
     this.camera0 = null;
     this.camera = new THREE.PerspectiveCamera(80, innerWidth / innerHeight, 0.05, 120);
@@ -142,7 +143,7 @@ class Game {
 
   // ---------------- settings ----------------
   loadSettings() {
-    const def = { diff: '1', gore: 'blut', sens: 1, fov: 80, music: 0.25, sfx: 0.8, shadows: '1', invertY: '0', gfx: 'hoch', style: 'simple' };
+    const def = { diff: '1', gore: 'blut', sens: 1, fov: 80, music: 0.25, sfx: 0.8, shadows: '1', invertY: '0', gfx: 'hoch', style: 'voxel' };
     try {
       this.settings = { ...def, ...JSON.parse(localStorage.getItem('kk_settings') || '{}') };
     } catch {
@@ -585,7 +586,8 @@ class Game {
     Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 40 });
     const hi = this.settings.gfx === 'hoch';
     sun.shadow.mapSize.set(hi ? 4096 : 2048, hi ? 4096 : 2048);
-    sun.shadow.radius = 3;
+    sun.shadow.radius = STYLE.voxel ? 1 : 3;
+    if (STYLE.voxel) sun.intensity *= 1.25;
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun, sun.target);
@@ -1347,10 +1349,11 @@ class Game {
         this.slowT -= raw;
         if (this.slowT <= 0) this.timeScale = 1;
       }
-      let dt = raw * this.timeScale;
+      // in multiplayer nobody's slow-mo may freeze the partner's game
+      let dt = raw * (NET.role ? 1 : this.timeScale);
       if (this.hitstop > 0) {
         this.hitstop -= raw;
-        dt *= 0.05;
+        if (!NET.role) dt *= 0.05;
       }
       if (NET.role === 'client') netClientUpdate(this, raw);
       else if (this.state === 'play') this.update(dt);
@@ -1400,10 +1403,10 @@ class Game {
       this.caPulse = Math.max(0, (this.caPulse || 0) - 0.04);
       const low = this.state === 'play' && pl.hp < pl.maxHp * 0.3;
       u.ca.value = 0.002 + this.caPulse * 0.008 + (pl.rageT > 0 ? 0.006 : 0);
-      u.sat.value = (low ? 0.7 : pl.rageT > 0 ? 1.35 : this.mapDef?.sat ?? 1.12) * (STYLE.simple ? 1.15 : 1);
+      u.sat.value = (low ? 0.7 : pl.rageT > 0 ? 1.35 : this.mapDef?.sat ?? 1.12) * (STYLE.voxel ? 1.32 : STYLE.simple ? 1.15 : 1);
       this.aoPass.blendIntensity = STYLE.simple ? 0.75 : 1.2;
       u.grain.value = STYLE.simple ? 0.0 : 0.035;
-      u.vign.value = STYLE.simple ? 0.35 : 0.55;
+      u.vign.value = STYLE.voxel ? 0.25 : STYLE.simple ? 0.35 : 0.55;
       const dt6 = this.time * 6;
       const tt = this.fun2?.disco ? [1 + 0.3 * Math.sin(dt6), 1 + 0.3 * Math.sin(dt6 + 2.1), 1 + 0.3 * Math.sin(dt6 + 4.2)] : pl.rageT > 0 ? [1.18, 0.9, 0.85] : this.mapDef?.tint || [1, 1, 1];
       u.tint.value.set(tt[0], tt[1], tt[2]);

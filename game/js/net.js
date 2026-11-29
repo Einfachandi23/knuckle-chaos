@@ -31,7 +31,6 @@ function send(o) {
   const l = NET.link;
   if (!l || !(l.readyState === 1 || l.readyState === 'open')) return;
   // a slow line must not pile up old snapshots
-  if (o.t === 'snap' && l.bufferedAmount > 200000) return;
   l.send(JSON.stringify(o));
 }
 function setStatus(txt, good = false) {
@@ -231,10 +230,13 @@ function renderList(game, list) {
     return;
   }
   box.innerHTML = '';
+  const cnt = $('mpCount');
+  if (cnt) cnt.textContent = `${list.filter((x) => !x.full).length} offen`;
   for (const g of list) {
     const row = document.createElement('div');
     row.className = 'mpRow' + (g.full ? ' full' : '');
-    row.innerHTML = `<div><b>${String(g.name).replace(/[<>&]/g, '')}</b><span>${String(g.map || '').replace(/[<>&]/g, '')} · ${g.full ? '2/2 voll' : '1/2'}</span></div>`;
+    const nm = String(g.name).replace(/[<>&]/g, '');
+    row.innerHTML = `<div class="av">${nm.charAt(0).toUpperCase() || '?'}</div><div class="info"><b>${nm}s Spiel</b><span class="chip"><span class="dot"></span>${String(g.map || '').replace(/[<>&]/g, '')} · ${g.full ? '2/2 voll' : '1/2 Spieler'}</span></div>`;
     const b = document.createElement('button');
     b.className = 'big';
     b.textContent = g.full ? 'Voll' : 'Beitreten';
@@ -269,7 +271,7 @@ function onHostMsg(game, m) {
       Audio.play('ding', null, 1.4);
       // already in a round? bring them in
       if (game.state === 'play' || game.state === 'end') {
-        send({ t: 'start', map: game.mapIndex, seed: game.netSeed, host: myName() });
+        send({ t: 'start', map: game.mapIndex, seed: game.netSeed, host: myName(), gore: game.particles.gore });
         ensureRemote(game);
       }
     } else {
@@ -415,8 +417,12 @@ export function netHostUpdate(game, dt) {
   }
   NET.snapT += game.rawDt || dt;
   if (NET.snapT >= 1 / SNAP_HZ && NET.peer) {
-    NET.snapT = 0;
-    send(buildSnapshot(game));
+    // on a congested line wait instead of dropping: events (severed limbs, hats...) must never get lost
+    const l = NET.link;
+    if (!l || l.bufferedAmount < 200000) {
+      NET.snapT = 0;
+      send(buildSnapshot(game));
+    }
   }
 }
 
@@ -801,7 +807,7 @@ export function netOnStartMap(game) {
     }
     NET.events = [];
     if (NET.peer) {
-      send({ t: 'start', map: game.mapIndex, seed: game.netSeed, host: myName() });
+      send({ t: 'start', map: game.mapIndex, seed: game.netSeed, host: myName(), gore: game.particles.gore });
       ensureRemote(game);
     }
   } else if (NET.role === 'client') {
@@ -838,6 +844,7 @@ function onClientMsg(game, m) {
   if (m.t === 'feed') return game.hud.feedMsg(m.html, m.cls || '');
   if (m.t === 'start') {
     if (m.host) NET.partner = String(m.host).slice(0, 18);
+    NET.hostGore = m.gore || 'blut';
     game.netSeed = m.seed;
     game.player.net = 'puppet';
     NET.last = null;
@@ -872,6 +879,7 @@ function onClientMsg(game, m) {
 
 function clientSetupLevel(game) {
   game.player.net = 'puppet';
+  if (NET.hostGore) game.particles.gore = NET.hostGore; // everyone sees the host's gore setting
   const [px, pz, pyaw] = game.mapDef.player;
   game.player.reset(px + 1.2, pz, pyaw);
   if (game.hostAvatar) removeAvatar(game.hostAvatar);
@@ -1090,7 +1098,10 @@ function replay(game, f, a) {
     const n = game.npcs[a[0]];
     if (!n || n.severed?.[a[1]]) return;
     game.items.forceUid = a[2];
+    const pg = game.particles.gore;
+    game.particles.gore = 'blut'; // a limb the host tore off must come off here too
     muted(game, () => n.sever(a[1], { dir: a[3] ? deser(a[3], game) : null }));
+    game.particles.gore = pg;
     game.items.forceUid = 0;
     const part = game.items.list.find((i) => i.uid === a[2]);
     if (part) {
@@ -1251,7 +1262,7 @@ export function setupChat(game) {
     game.input.reset();
   };
   addEventListener('keydown', (e) => {
-    if (e.code === 'KeyT' && NET.role && NET.peer && game.state === 'play' && document.activeElement !== inp) {
+    if (e.code === 'KeyT' && NET.role && NET.peer && game.state === 'play' && document.activeElement !== inp && !NET.qteOn && !game.player.qte && !game.player.stuffSeq) {
       e.preventDefault();
       box.style.display = 'block';
       setTimeout(() => inp.focus(), 0);
