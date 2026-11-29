@@ -20,6 +20,7 @@ import { openLobbyGame, watchLobby, joinLobbyGame } from './lobby.js';
 import { NPC } from './npc.js';
 import { highFiveCheck } from './team.js';
 import { updateSpecialHud } from './special.js';
+import { lookOf, loadProfile, sanitizeLook } from './profile.js';
 
 export const NET = { role: null, ws: null, link: null, lobby: null, joinReq: null, watcher: null, peer: false, status: '', ips: [], port: 27015, snapT: 0, inT: 0, pressQ: new Set(), events: [], last: null, gotSnap: false };
 const POSE_KEYS = Object.keys(basePose());
@@ -98,7 +99,7 @@ export function joinGame(game, ip) {
   ws.onopen = () => {
     NET.peer = true;
     setStatus('Verbunden! Warte, bis der Host eine Location wählt…', true);
-    send({ t: 'hello', name: playerName() });
+    send({ t: 'hello', name: playerName(), look: lookOf(loadProfile()) });
   };
   ws.onmessage = (e) => onClientMsg(game, JSON.parse(e.data));
   ws.onerror = () => setStatus('Keine Verbindung zu ' + ip + '. Läuft dort ein gehostetes Spiel? Firewall/Portfreigabe 27015 prüfen.');
@@ -209,7 +210,7 @@ export async function joinOnline(game, entry) {
         ch.onmessage = (e) => onClientMsg(game, JSON.parse(e.data));
         ch.onclose = lost;
         setStatus(`Verbunden mit ${entry.name}! Warte, bis der Host eine Location wählt…`, true);
-        send({ t: 'hello', name: playerName() });
+        send({ t: 'hello', name: playerName(), look: lookOf(loadProfile()) });
       },
       onClose: lost,
       onStatus: (t) => setStatus(t),
@@ -273,7 +274,7 @@ function onHostMsg(game, m) {
       Audio.play('ding', null, 1.4);
       // already in a round? bring them in
       if (game.state === 'play' || game.state === 'end') {
-        send({ t: 'start', map: game.mapIndex, seed: game.netSeed, host: myName(), gore: game.particles.gore });
+        send({ t: 'start', map: game.mapIndex, seed: game.netSeed, host: myName(), gore: game.particles.gore, look: lookOf(loadProfile()) });
         ensureRemote(game);
       }
     } else {
@@ -286,6 +287,7 @@ function onHostMsg(game, m) {
   else if (m.t === 'pong') NET.ping = Math.round(performance.now() - m.ts);
   else if (m.t === 'hello') {
     if (m.name) NET.partner = String(m.name).slice(0, 18);
+    NET.partnerLook = sanitizeLook(m.look);
     if (game.remote) game.remote.name = NET.partner;
     setStatus(`${NET.partner || 'Spieler 2'} ist verbunden! Wähl eine Location.`, true);
   } else if (m.t === 'chat') showChat(game, NET.partner || 'Partner', m.text, false);
@@ -343,7 +345,7 @@ function ensureRemote(game) {
   remote.slot = 2;
   remote.netInput = input;
   game.remote = remote;
-  game.remoteAvatar = createAvatar(game.scene, 2, remote.name);
+  game.remoteAvatar = createAvatar(game.scene, 2, remote.name, NET.partnerLook);
   game.remoteAvatarObj = { pos: game.remoteAvatar.pos, height: 1.8, koed: false };
   remote.vmHand = game.remoteAvatar.hand; // held items show in the avatar's hand
   const [px, pz, pyaw] = game.mapDef.player;
@@ -814,7 +816,7 @@ export function netOnStartMap(game) {
     }
     NET.events = [];
     if (NET.peer) {
-      send({ t: 'start', map: game.mapIndex, seed: game.netSeed, host: myName(), gore: game.particles.gore });
+      send({ t: 'start', map: game.mapIndex, seed: game.netSeed, host: myName(), gore: game.particles.gore, look: lookOf(loadProfile()) });
       ensureRemote(game);
     }
   } else if (NET.role === 'client') {
@@ -856,6 +858,7 @@ function onClientMsg(game, m) {
   if (m.t === 'feed') return game.hud.feedMsg(m.html, m.cls || '');
   if (m.t === 'start') {
     if (m.host) NET.partner = String(m.host).slice(0, 18);
+    NET.partnerLook = sanitizeLook(m.look);
     NET.hostGore = m.gore || 'blut';
     game.netSeed = m.seed;
     game.player.net = 'puppet';
@@ -895,7 +898,7 @@ function clientSetupLevel(game) {
   const [px, pz, pyaw] = game.mapDef.player;
   game.player.reset(px + 1.2, pz, pyaw);
   if (game.hostAvatar) removeAvatar(game.hostAvatar);
-  game.hostAvatar = createAvatar(game.scene, 1, NET.partner);
+  game.hostAvatar = createAvatar(game.scene, 1, NET.partner, NET.partnerLook);
   game.hostAvatarObj = { pos: game.hostAvatar.pos, isPlayer: true, headPos: game.hostAvatar.pos, height: 1.8, koed: false };
   for (const n of game.npcs) n.net = { pos: n.pos.clone(), q: n.c.root.quaternion.clone(), s: n.c.root.scale.x, bs: new THREE.Vector3(1, 1, 1), pose: { ...n.c.pose }, mouth: 1 };
   for (const it of game.items.list) it.net = null;

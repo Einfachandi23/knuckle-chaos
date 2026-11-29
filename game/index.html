@@ -272,6 +272,23 @@
   .panel::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 8px; background: repeating-linear-gradient(90deg, #ffd23b 0 16px, #ff7a3b 16px 32px); }
   .panel h2 { font-family: Impact, 'Arial Black', sans-serif; text-transform: uppercase; letter-spacing: 2px; text-shadow: 3px 3px 0 #000; }
   .seg button { clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px)); margin-right: 3px; background: #2c2438; border: none; padding: 7px 14px; }
+  /* ---- character editor ---- */
+  .lookGrid { display: grid; grid-template-columns: 300px 1fr; gap: 22px; }
+  .lookStage { background: radial-gradient(ellipse at 50% 70%, rgba(255,210,59,.18), rgba(0,0,0,.35)); clip-path: var(--vx); padding: 10px; }
+  #lookCanvas { width: 100%; height: 360px; display: block; }
+  #lookRows { display: flex; flex-direction: column; gap: 6px; max-height: 56vh; overflow-y: auto; }
+  .lookRow { display: grid; grid-template-columns: 130px 36px 1fr 36px 52px; align-items: center; gap: 8px; background: rgba(0,0,0,.3); padding: 6px 10px; clip-path: var(--vx); }
+  .lookRow .ll { font-weight: 800; opacity: .85; }
+  .lookRow .lv { text-align: center; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .lookRow .lv i { width: 16px; height: 16px; display: inline-block; border: 2px solid #000; }
+  .lookRow .lc { font-size: 12px; opacity: .6; text-align: right; }
+  .lookRow button.la { background: #2c2438; color: #fff; border: none; font-weight: 900; height: 30px; cursor: pointer; clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px)); }
+  .lookRow button.la:hover { background: #ffd23b; color: #000; }
+  .lookLocked { grid-column: 1 / -1; font-size: 11px; opacity: .5; margin-top: -2px; }
+  .xpLine { margin-top: 8px; font-size: 18px; color: #ffd23b; font-weight: 900; }
+  .xpLine .lvUp { color: #7dff6a; animation: pulse .4s infinite alternate; }
+  .xpUnlock { font-size: 14px; color: #7df3ff; margin-top: 2px; }
+  @media (max-width: 900px) { .lookGrid { grid-template-columns: 1fr; } }
   /* ---- multiplayer screen ---- */
   #mp .panel { max-width: 1040px; width: 94vw; }
   .mpGrid { display: grid; grid-template-columns: 320px 1fr; gap: 22px; margin-top: 6px; }
@@ -348,6 +365,7 @@
   <div class="cards" id="cards"></div>
   <div class="btns navRow">
     <button class="big mp" id="btnMP"><span class="ic">👊</span>Multiplayer</button>
+    <button class="big alt" id="btnLook"><span class="ic">🧍</span>Figur</button>
     <button class="big alt" id="btnAch"><span class="ic">🏆</span>Erfolge</button>
     <button class="big alt" id="btnControls"><span class="ic">🎮</span>Steuerung</button>
     <button class="big alt" id="btnSettings"><span class="ic">⚙️</span>Einstellungen</button>
@@ -394,6 +412,18 @@
   </div>
 </div>
 
+<div id="look" class="screen">
+  <div class="panel" style="max-width:1000px;width:94vw">
+    <h2 class="comic">Deine Figur</h2>
+    <div id="lookLevel" style="font-weight:800"></div>
+    <div style="height:10px;background:#0e0a14;margin:6px 0 14px;clip-path:var(--vx)"><div id="lookXp" style="height:100%;width:0;background:linear-gradient(90deg,#ffd23b,#ff7a3b)"></div></div>
+    <div class="lookGrid">
+      <div class="lookStage"><canvas id="lookCanvas"></canvas><div style="opacity:.6;font-size:12px;text-align:center;margin-top:6px">So sieht dich dein Mitspieler im Multiplayer. Deine Hände im Spiel bekommen Hautfarbe und Shirt.</div></div>
+      <div id="lookRows"></div>
+    </div>
+    <div class="btns"><button class="big alt" id="btnLookRandom">🎲 Zufall</button><button class="big" id="btnLookBack">Fertig</button></div>
+  </div>
+</div>
 <div id="mp" class="screen">
   <div class="panel">
     <h2 class="comic">Multiplayer</h2>

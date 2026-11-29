@@ -30,6 +30,7 @@ import { Audio } from './audio.js';
 import { rand, pick, clamp, fmtTime, chance, seedRandom, unseedRandom } from './util.js';
 import { teamMove, teamMoveFx } from './team.js';
 import { gainSpecial, updateSpecials } from './special.js';
+import { setupEditor, grantXP, applyViewmodelLook } from './profile.js';
 import { NET, netHostUpdate, netClientUpdate, netOnBuild, netInstallHooks, netOnStartMap, netOnFinish, netOnMenu, netPlayerDown, netNewSeed, setupLobby, leave as netLeave, netFeed, myName, setupUpdater, setupChat } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -363,6 +364,8 @@ class Game {
     setupLobby(this);
     setupChat(this);
     setupUpdater(this);
+    setupEditor(this);
+    applyViewmodelLook(this.player);
     $('btnAgain').onclick = () => this.startMap(this.mapIndex);
     $('btnNext').onclick = () => this.startMap((this.mapIndex + 1) % MAPS.length);
     $('btnEndMenu').onclick = () => this.toMenu();
@@ -1279,6 +1282,10 @@ class Game {
       Schaden ausgeteilt: <b>${Math.round(s.dmg)}</b> · eingesteckt: <b>${Math.round(s.hurt)}</b><br>
       Höchste Kombo: <b>${s.maxCombo}x</b> · Zerdeppert: <b>${s.smashed}</b><br>
       Stil: <b>${this.comedy.score}</b> (Note <b>${this.comedy.rank()}</b>) · Publikum max.: <b>${Math.round(this.comedy.lvl.maxHype)}%</b>${NET.role ? `<br>K.O.s: <b>${myName()}</b> ${s.kos} · <b>${NET.partner || 'Partner'}</b> ${s.kos2 || 0}` : ''}`;
+    // experience and unlocks
+    const xp = grantXP(s, this.comedy.score, this.won);
+    $('endStats').innerHTML += `<div class="xpLine">+${xp.gained} XP${xp.after > xp.before ? ` · <b class="lvUp">LEVEL ${xp.after}!</b>` : ` · Level ${xp.after}`}</div>${xp.unlocked.length ? `<div class="xpUnlock">Freigeschaltet: ${xp.unlocked.join(', ')}</div>` : ''}`;
+    if (xp.after > xp.before) Audio.play('win', null, 1.2);
     $('btnNext').style.display = this.won ? '' : 'none';
     this.hud.show(false);
     Audio.setAmbient(0);

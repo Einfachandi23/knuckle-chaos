@@ -27,8 +27,8 @@ export const P_LOOKS = {
   2: { skin: '#c68642', hair: '#1c1209', hairStyle: 'spiky', shirt: '#2a7fd4', pants: '#2b2b33', shoes: '#1a1a1a', outfit: ['vest'], vestColor: '#1a3f6b', sleeves: 'short', build: 'buff', beard: 'goatee' },
 };
 
-export function createAvatar(scene, slot, name) {
-  const c = buildCharacter(P_LOOKS[slot]);
+export function createAvatar(scene, slot, name, look) {
+  const c = buildCharacter(look || P_LOOKS[slot]);
   c.root.add(nameTag((name || (slot === 1 ? 'Spieler 1' : 'Spieler 2')).toUpperCase().slice(0, 14), slot === 1 ? '#ff7a6a' : '#7ab8ff'));
   scene.add(c.root);
   return { c, slot, phase: 0, pos: c.root.position, target: new THREE.Vector3(), yaw: 0, pitch: 0, hand: c.armR.hand };
